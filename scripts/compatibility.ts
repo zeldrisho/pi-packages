@@ -9,7 +9,6 @@ const MAX_SNAPSHOT_BYTES = 16 * 1024;
 const CHUNK_BYTES = 1024 * 1024;
 
 const MARKERS = {
-  antigravity: ["streamGenerateContent", "fetchAvailableModels", "requestType", "thoughtSignature"],
   opencode: ["x-opencode-client", "x-opencode-session", "x-session-affinity", "Working directory:"],
 } as const;
 
@@ -38,8 +37,8 @@ interface Snapshot {
 }
 
 function providerFor(value: string): Provider {
-  if (value === "antigravity" || value === "opencode") return value;
-  throw new Error("Provider must be antigravity or opencode");
+  if (value === "opencode") return value;
+  throw new Error("Provider must be opencode");
 }
 
 function formatOf(header: Buffer): Format {
@@ -139,7 +138,7 @@ export function parseSnapshot(input: string): Snapshot {
 
   if (
     obj.schema !== 1 ||
-    (obj.provider !== "antigravity" && obj.provider !== "opencode") ||
+    obj.provider !== "opencode" ||
     !isString(obj.sha256) ||
     !/^[a-f0-9]{64}$/.test(obj.sha256) ||
     !isNumber(obj.bytes) ||
@@ -174,8 +173,6 @@ export function parseSnapshot(input: string): Snapshot {
 }
 
 export function compare(before: Snapshot, after: Snapshot): string[] {
-  if (before.provider !== after.provider) throw new Error("Snapshots have different providers");
-
   const lines = [
     `provider: ${before.provider}`,
     `sha256 changed: ${before.sha256 !== after.sha256}`,
@@ -217,7 +214,7 @@ async function main(args: string[]): Promise<void> {
     console.log(compare(await readSnapshot(args[1]), await readSnapshot(args[2])).join("\n"));
   } else {
     throw new Error(
-      "Usage: compatibility capture <antigravity|opencode> <artifact> | compare <before.json> <after.json>",
+      "Usage: compatibility capture opencode <artifact> | compare <before.json> <after.json>",
     );
   }
 }

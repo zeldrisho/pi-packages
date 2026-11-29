@@ -6,7 +6,6 @@ Monorepo for my personal Pi extensions, prompt templates, and themes.
 
 | Package                                         | Type            | Purpose                                                | Install                                      |
 | ----------------------------------------------- | --------------- | ------------------------------------------------------ | -------------------------------------------- |
-| [`pi-antigravity`](packages/pi-antigravity)     | Extension       | Use Antigravity models with a Google AI subscription   | `pi install npm:@zeldrisho/pi-antigravity`   |
 | [`pi-gate`](packages/pi-gate)                   | Extension       | Block or confirm bash commands from a user JSON config | `pi install npm:@zeldrisho/pi-gate`          |
 | [`pi-opencode-free`](packages/pi-opencode-free) | Extension       | Use OpenCode's free-tier models                        | `pi install npm:@zeldrisho/pi-opencode-free` |
 | [`pi-web-fetch`](packages/pi-web-fetch)         | Extension       | Fetch public web pages as bounded Markdown             | `pi install npm:@zeldrisho/pi-web-fetch`     |

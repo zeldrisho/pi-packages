@@ -23,8 +23,7 @@ describe("compatibility inventory", () => {
       expect(snapshot.markers["x-opencode-session"]).toBe(true);
       expect(JSON.stringify(snapshot)).not.toContain("secret-value");
       expect(parseSnapshot(JSON.stringify(snapshot))).toEqual(snapshot);
-      const changed = await capture("antigravity", path);
-      expect(() => compare(snapshot, changed)).toThrow();
+      expect(() => parseSnapshot(JSON.stringify({ ...snapshot, provider: "other" }))).toThrow();
       const later = { ...snapshot, markers: { ...snapshot.markers, "x-opencode-session": false } };
       expect(compare(snapshot, later)).toContain("x-opencode-session: true -> false");
     } finally {

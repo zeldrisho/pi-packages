@@ -96,7 +96,7 @@ export default defineConfig({
           "scripts/compatibility.ts",
           "scripts/request-capture.ts",
           "scripts/sync-web-modules.ts",
-          "tests/package-smoke-test.ts",
+          "tests/package-install-test.ts",
         ],
         rules: { "no-console": "off" },
       },
