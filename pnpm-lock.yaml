@@ -198,7 +198,7 @@ importers:
   .:
     devDependencies:
       '@cloudflare/oxlint-config':
-        specifier: 0.2.0
+        specifier: ^0.2.0
         version: 0.2.0(oxlint@1.94.0(vite-plus@1.7.0(@opentelemetry/api@1.9.0)(@types/node@26.6.6)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.0))(esbuild@0.28.1)(jiti@2.7.0)(typescript@7.0.2)(vitest@5.1.0)(yaml@2.9.0)))(tsrs@7.1.0-beta.tsrs2)(vite-plus@1.7.0(@opentelemetry/api@1.9.0)(@types/node@26.6.6)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@8.3.8000(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.0))(esbuild@0.28.1)(jiti@2.7.0)(typescript@7.0.2)(vitest@5.1.0)(yaml@2.9.0))
       '@types/node':
         specifier: 'catalog:'
