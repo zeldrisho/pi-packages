@@ -19,7 +19,7 @@ The current Node.js LTS release is recommended and used in CI and release workfl
 | Run complete checks          | `vp run ready`   |
 | Show environment diagnostics | `vp env doctor`  |
 
-Use `vp <command>` for built-ins and `vp run <task>` for tasks declared in `package.json` or `vite.config.ts`. For example, `vp test` from the root includes repository contract tests. `vp run -r test` runs the workspace packages' declared `test` scripts and does not replace the root suite or `vp run ready`.
+Use `vp <command>` for built-ins and `vp run <task>` for repository maintenance tasks defined in `vite.config.ts`. The root `package.json` keeps only the `prepare` lifecycle hook; package manifests have no scripts. Run `vp test` for the whole suite, including repository contracts, or `vp test packages/pi-gate` from the root to test just one package.
 
 Set `BRAVE_SEARCH_API_KEY` only for manually exercising `pi-web-search`; never commit credentials.
 

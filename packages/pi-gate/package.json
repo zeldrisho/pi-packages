@@ -31,9 +31,6 @@
   "publishConfig": {
     "access": "public"
   },
-  "scripts": {
-    "test": "vp test"
-  },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "catalog:",
     "@earendil-works/pi-tui": "catalog:",

@@ -48,10 +48,6 @@ const contentOnlyPackages = new Map([
   ["pi-init", { files: ["prompts/init.md"], pi: { prompts: ["./prompts/init.md"] } }],
 ]);
 
-const expectedScripts = {
-  test: "vp test",
-};
-
 const expectedTypeScriptConfiguration = {
   extends: "../../tsconfig.json",
   include: ["src", "tests"],
@@ -464,12 +460,12 @@ describe("repository contracts", () => {
         fail(`${manifest.name} must rely on npm's automatic README and LICENSE inclusion`);
       }
 
-      if (contentOnly) {
-        if (manifest.scripts || manifest.devDependencies || manifest.dependencies) {
-          fail(`${manifest.name} content-only packages must not declare scripts or dependencies`);
-        }
-      } else if (JSON.stringify(manifest.scripts) !== JSON.stringify(expectedScripts)) {
-        fail(`${manifest.name} scripts must match the extension package scripts`);
+      if (manifest.scripts !== undefined) {
+        fail(`${manifest.name} must use Vite+ commands directly instead of declaring scripts`);
+      }
+
+      if (contentOnly && (manifest.devDependencies || manifest.dependencies)) {
+        fail(`${manifest.name} content-only packages must not declare dependencies`);
       }
 
       const expectedPackageTypeScriptConfiguration = contentOnly
