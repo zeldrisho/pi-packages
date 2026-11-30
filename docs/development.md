@@ -19,7 +19,9 @@ The current Node.js LTS release is recommended and used in CI and release workfl
 | Run complete checks          | `vp run ready`   |
 | Show environment diagnostics | `vp env doctor`  |
 
-Set `BRAVE_SEARCH_API_KEY` only for manually exercising `pi-web-search`; never commit credentials. Use `vp` built-in commands directly rather than adding manifest wrappers. Package `test` tasks remain available for scoped workspace runs. Inspect `package.json` and `vite.config.ts` before choosing or changing tasks.
+Use `vp <command>` for built-ins and `vp run <task>` for tasks declared in `package.json` or `vite.config.ts`. For example, `vp test` from the root includes repository contract tests. `vp run -r test` runs the workspace packages' declared `test` scripts and does not replace the root suite or `vp run ready`.
+
+Set `BRAVE_SEARCH_API_KEY` only for manually exercising `pi-web-search`; never commit credentials.
 
 Package READMEs are user guides. Keep implementation and maintenance notes in the shared guides under `docs/`; package-specific architecture and protocol details belong in [architecture.md](architecture.md). For provider artifact comparisons, see [compatibility.md](compatibility.md).
 
@@ -67,6 +69,8 @@ For `pi-opencode-free`, `packages/pi-opencode-free/tests/pi-prompts.test.ts` che
 Before review, inspect the final diff for unrelated behavior, new network paths, cache changes, implicit mutation, forceful fallbacks, and output growth. Run focused tests, `vp check --fix`, required normalization tasks, and finally `vp run ready`.
 
 ## Dependencies
+
+Vite+ selects a pnpm version that satisfies the range in the root `package.json`. The workspace prefers the default catalog for new dependencies; review manifest and lockfile changes after adding one.
 
 Open dependency updates manually. Review upstream notes, lockfile changes, GitHub Action major tags, and run validation. Keep Typebox, TypeScript, and major toolchain updates separate. Keep `@types/node` aligned with the current Node.js LTS major; update it when LTS advances so type checking matches the tested runtime. After catalog or lockfile changes, check the override conditions in `pnpm-workspace.yaml` and remove satisfied overrides.
 

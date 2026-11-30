@@ -1,6 +1,8 @@
 packages:
   - "packages/*"
 
+catalogMode: prefer
+
 # Delay newly published dependencies long enough for ecosystem review and block
 # less trustworthy resolution paths or provenance downgrades.
 minimumReleaseAge: 10080
