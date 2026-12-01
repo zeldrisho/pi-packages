@@ -59,14 +59,6 @@ const synchronizedInfrastructurePairs = [
   ["packages/pi-web-fetch/src/render.ts", "packages/pi-web-search/src/render.ts"],
 ];
 
-/**
- * Parses the flat version-pinned entries from the workspace overrides section.
- *
- * Only the top-level two-space-indented `name: value` entries of the overrides
- * block are read; comments and blank lines are skipped. The section ends at the
- * next top-level key. Catalog aliases (`vite` and `vitest`) are returned as
- * `catalog:` values so callers can skip them.
- */
 function parseCatalog(yaml: string): Map<string, string> {
   const catalog = new Map<string, string>();
   let inCatalog = false;
@@ -86,6 +78,7 @@ function parseCatalog(yaml: string): Map<string, string> {
   return catalog;
 }
 
+/** Reads the flat workspace override entries, preserving selectors and catalog aliases. */
 function parseOverrides(yaml: string): Map<string, string> {
   const overrides = new Map<string, string>();
   let inOverrides = false;
@@ -108,7 +101,8 @@ function parseOverrides(yaml: string): Map<string, string> {
 /** Reads package versions without swallowing pnpm peer suffixes or YAML quotes. */
 function resolvedVersions(lockfile: string, name: string): string[] {
   const escapedName = name.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const occurrences = lockfile.match(new RegExp(`${escapedName}@[^\\s:()'"]+`, "g")) ?? [];
+  const occurrences =
+    lockfile.match(new RegExp(`${escapedName}@\\d+\\.\\d+\\.\\d+[^\\s:()'"]*`, "g")) ?? [];
 
   return occurrences.map((occurrence) => occurrence.slice(name.length + 1));
 }
@@ -245,16 +239,18 @@ describe("repository contracts", () => {
     }
   });
 
-  it("parses wildcard override selectors", () => {
-    const parsed = parseOverrides('overrides:\n  vite@*: "catalog:"\n');
+  it("parses wildcard and patch-line override selectors", () => {
+    const parsed = parseOverrides(
+      'overrides:\n  vite@*: "catalog:"\n  cross-spawn@7.0.x: "7.1.2"\n',
+    );
 
-    if (parsed.get("vite@*") !== "catalog:") {
-      fail("parseOverrides must preserve wildcard override selectors");
-    }
+    expect(parsed.get("vite@*")).toBe("catalog:");
+    expect(parsed.get("cross-spawn@7.0.x")).toBe("7.1.2");
   });
 
   it("reads exact versions from package keys and peer references", () => {
-    const fixture = `undici@8.12.2:
+    const fixture = `undici@8.0.x: 8.12.2
+  undici@8.12.2:
   'openai@7.19.0(undici@8.12.2)(ws@8.21.3)':
   'openai@7.19.0(undici@8.10.2)(ws@8.21.3)':
   '@scope/client@1.2.3(undici@8.12.2)':`;
@@ -265,20 +261,22 @@ describe("repository contracts", () => {
   });
 
   it("workspace overrides match the lockfile", () => {
-    for (const [name, version] of parseOverrides(workspace)) {
+    for (const [selector, version] of parseOverrides(workspace)) {
       if (version === "catalog:") continue;
-      const resolved = resolvedVersions(lockfile, name);
+      const patchLine = selector.match(/^(.*)@(\d+\.\d+\.)x$/);
+      const resolved = resolvedVersions(lockfile, patchLine?.[1] ?? selector);
 
-      if (resolved.length === 0) {
+      if (!resolved.includes(version)) {
         fail(
-          `${name} is overridden to ${version} but is absent from the lockfile; the override is removable`,
+          `${selector} is overridden to ${version} but that version is absent from the lockfile; update the lockfile or remove the override`,
         );
       }
 
       for (const resolvedVersion of resolved) {
+        if (patchLine && !resolvedVersion.startsWith(patchLine[2])) continue;
         if (resolvedVersion !== version) {
           fail(
-            `${name} is overridden to ${version} but the lockfile resolves ${resolvedVersion}; update the lockfile or remove the override`,
+            `${selector} is overridden to ${version} but the lockfile resolves ${resolvedVersion}; update the lockfile or remove the override`,
           );
         }
       }
