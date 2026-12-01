@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fetch only the selected panel for fragment-linked tabs, such as AppSales charts, without skipping the first entry or spilling into other panels.
 - Ignore explicitly hidden HTML and avoid returning sparse interface text as page content when a scripted main region is empty. Refetch older cached HTML so it does not retain the discarded text.
 - Update Defuddle to 0.19.13 to better preserve table captions, figure links, and Markdown list formatting.
 

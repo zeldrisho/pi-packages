@@ -2,6 +2,8 @@ import { parseHTML } from "linkedom";
 import type { DefuddleResponse } from "defuddle/node";
 import { stripExtractedCssCruft } from "./markdown-cleanup.ts";
 import { buildFragmentOffsets } from "./fragment-index.ts";
+import { urlFragment, urlWithoutFragment } from "./fragments.ts";
+import type { CompleteDocument } from "./content.ts";
 import { assertConversionDepth } from "./complexity.ts";
 import { hasJavaScriptMarkers, isSparseExtraction } from "./evidence.ts";
 
@@ -589,11 +591,20 @@ async function extractHtmlDocument(
   };
 }
 
+type SurfaceHtml = Pick<
+  NonNullable<CompleteDocument["surfaceView"]>,
+  "selected" | "omitted" | "fragmentSelected"
+> & { html: string };
+
+/** A URL-selected pane may be hidden by the server's default tab state. */
+function revealPane(pane: Element): void {
+  pane.removeAttribute("hidden");
+  pane.removeAttribute("aria-hidden");
+  pane.removeAttribute("style");
+}
+
 /** Select only an explicitly requested, unambiguous surface control and sibling panes. */
-function selectSurfaceHtml(
-  html: string,
-  url: URL,
-): { html: string; selected: string; omitted: number } | undefined {
+function selectSurfaceHtml(html: string, url: URL): SurfaceHtml | undefined {
   const values = url.searchParams.getAll("tab");
 
   if (values.length !== 1 || !/^[a-z0-9-]{1,40}$/u.test(values[0])) return undefined;
@@ -676,12 +687,89 @@ function selectSurfaceHtml(
   if (!chosen?.textContent?.trim()) return undefined;
 
   for (const pane of panes) if (pane !== chosen) pane.remove();
-  // The selected pane may be hidden by the server's default inline state.
-  chosen.removeAttribute("hidden");
-  chosen.removeAttribute("aria-hidden");
-  chosen.removeAttribute("style");
+  revealPane(chosen);
 
   return { html: document.documentElement.outerHTML, selected, omitted: panes.length - 1 };
+}
+
+/** Isolates a tab explicitly selected by a same-page link, not an ordinary anchor. */
+function selectFragmentTabHtml(html: string, url: URL, selected: string): SurfaceHtml | undefined {
+  const { document } = parseHTML(html);
+  normalizeFragmentDocument(document);
+  const groups = document.querySelectorAll('ul.tabs, [role="tablist"]');
+
+  if (!groups.length) return undefined;
+  const baseHref = document.querySelector("base[href]")?.getAttribute("href");
+
+  if (
+    baseHref &&
+    urlWithoutFragment(new URL(baseHref, url).href) !== urlWithoutFragment(url.href)
+  ) {
+    return undefined;
+  }
+
+  const byId = new Map<string, Element | null>();
+
+  for (const pane of document.querySelectorAll("[id]")) {
+    byId.set(pane.id, byId.has(pane.id) ? null : pane);
+  }
+
+  let selection: { pane: Element; omitted: number } | undefined;
+
+  for (const group of groups) {
+    const materialize = group.matches("ul.tabs");
+    const controls = materialize
+      ? [...group.children].map((item) =>
+          item.matches("li.tab") && item.children.length === 1 ? item.firstElementChild : null,
+        )
+      : [...group.querySelectorAll('[role="tab"]')].filter(
+          (control) => control.closest('[role="tablist"]') === group,
+        );
+
+    if (controls.length < 2 || controls.length > 20) continue;
+    const ids = controls.map((control) => {
+      const href = control?.matches("a[href]") ? control.getAttribute("href") : undefined;
+
+      if (!href?.startsWith("#")) return undefined;
+      const id = urlFragment(new URL(href, url).href);
+      const target = control?.getAttribute("aria-controls");
+
+      return target === null || target === id ? id : undefined;
+    });
+    const index = ids.indexOf(selected);
+
+    if (index === -1 || new Set(ids).size !== ids.length) continue;
+    const panes = ids.map((id) => (id === undefined ? undefined : byId.get(id)));
+    const pane = panes[index];
+
+    if (
+      !pane?.parentElement ||
+      panes.some(
+        (other) =>
+          !other ||
+          other.parentElement !== pane.parentElement ||
+          other.contains(group) ||
+          (!materialize && other.getAttribute("role") !== "tabpanel"),
+      )
+    ) {
+      continue;
+    }
+
+    if (selection) return undefined;
+    selection = { pane, omitted: panes.length - 1 };
+  }
+
+  if (!selection?.pane.textContent?.trim()) return undefined;
+  const { pane, omitted } = selection;
+
+  revealPane(pane);
+
+  return {
+    html: `<html><head></head><body><main>${pane.outerHTML}</main></body></html>`,
+    selected,
+    omitted,
+    fragmentSelected: true,
+  };
 }
 
 /** Removes non-selected Android Compose BOM rows from the HTML table. */
@@ -786,22 +874,18 @@ async function extractNoscriptFallback(
 export async function extractHtmlToMarkdown(
   html: string,
   baseUrl: URL,
+  fragmentTab?: string,
 ): Promise<
-  Awaited<ReturnType<typeof extractHtmlDocument>> & {
-    surfaceView?: {
-      selected: string;
-      omitted: number;
-      markdown: string;
-      fragmentOffsets?: Record<string, number>;
-    };
-  }
+  Awaited<ReturnType<typeof extractHtmlDocument>> & Pick<CompleteDocument, "surfaceView">
 > {
   assertConversionDepth(html);
   const primary = await extractHtmlDocument(html, baseUrl);
   const complete = (await extractNoscriptFallback(html, baseUrl, primary)) ?? primary;
 
   try {
-    const surface = selectSurfaceHtml(html, baseUrl);
+    const surface =
+      selectSurfaceHtml(html, baseUrl) ??
+      (fragmentTab ? selectFragmentTabHtml(html, baseUrl, fragmentTab) : undefined);
 
     if (!surface) return complete;
     const view = await extractHtmlDocument(surface.html, baseUrl);
@@ -813,6 +897,7 @@ export async function extractHtmlToMarkdown(
       surfaceView: {
         selected: surface.selected,
         omitted: surface.omitted,
+        fragmentSelected: surface.fragmentSelected,
         markdown: view.markdown,
         fragmentOffsets: view.fragmentOffsets,
       },

@@ -23,6 +23,8 @@ export interface CompleteDocument {
   surfaceView?: {
     selected: string;
     omitted: number;
+    /** The URL fragment itself selected this view; no anchor slicing is needed. */
+    fragmentSelected?: true;
     markdown: string;
     fragmentOffsets?: Record<string, number>;
   };

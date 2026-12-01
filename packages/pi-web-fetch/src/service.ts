@@ -15,7 +15,7 @@ import { fetchDocumentWithLlmsTxtSupport } from "./acquisition/llms.ts";
 import { extractHtmlToMarkdown, filterAndroidBomHtml } from "./document/extract.ts";
 import { focusMarkdown, type FocusDetails } from "./document/focus.ts";
 import { isCachedOpenapi } from "./document/openapi.ts";
-import { resolveFragmentOffset, urlWithoutFragment } from "./document/fragments.ts";
+import { fragmentTabId, resolveFragmentOffset, urlWithoutFragment } from "./document/fragments.ts";
 import { InflightCoalescer } from "./inflight";
 import { createDocumentOutline, type DocumentOutline } from "./document/outline.ts";
 import { redactUrlForDisplay } from "./redact";
@@ -43,6 +43,7 @@ const MAX_INFLIGHT_REQUESTS = 100;
 
 interface CacheDimensions {
   surfaceExtraction?: number;
+  fragmentTab?: string;
   androidBomVersion?: string;
 }
 
@@ -354,8 +355,9 @@ const completeDocumentCacheSchema = Type.Object(
     markdown: Type.String(),
     surfaceView: Type.Optional(
       Type.Object({
-        selected: Type.String({ maxLength: 40 }),
+        selected: Type.String({ maxLength: 80 }),
         omitted: Type.Integer({ minimum: 1, maximum: 19 }),
+        fragmentSelected: Type.Optional(Type.Literal(true)),
         markdown: Type.String(),
         fragmentOffsets: Type.Optional(Type.Record(Type.String(), Type.Number())),
       }),
@@ -526,12 +528,15 @@ export async function executeWebFetch(
 
   const displayRequestedUrl = redactUrlForDisplay(params.url);
   const sourceUrl = urlWithoutFragment(params.url);
+  const fragmentTab = fragmentTabId(params.url);
   const bomVersion = androidBomVersionQuery(sourceUrl, params.query);
 
   // Older persisted entries predate surface views and must not mask explicit selections.
   const cacheDimensions: CacheDimensions = {};
 
   if (safeUrl(sourceUrl)?.searchParams.has("tab")) cacheDimensions.surfaceExtraction = 1;
+
+  if (fragmentTab) cacheDimensions.fragmentTab = fragmentTab;
 
   if (bomVersion) cacheDimensions.androidBomVersion = bomVersion;
 
@@ -564,6 +569,25 @@ export async function executeWebFetch(
 
   if (!fresh) {
     const stale = document;
+    const acquisitionDependencies: FetchRemoteDependencies =
+      bomVersion || fragmentTab
+        ? {
+            ...dependencies,
+            extractHtml: async (html, url) => {
+              if (!bomVersion) {
+                return (dependencies.extractHtml ?? extractHtmlToMarkdown)(html, url, fragmentTab);
+              }
+
+              const filtered = filterAndroidBomHtml(html, bomVersion);
+
+              if (filtered === undefined) {
+                throw new Error(`web_fetch: Android BOM version ${bomVersion} was not found.`);
+              }
+
+              return extractHtmlToMarkdown(filtered, url, fragmentTab);
+            },
+          }
+        : dependencies;
 
     const acquisition = await inflightFetches.run(
       cacheKey,
@@ -586,27 +610,12 @@ export async function executeWebFetch(
             sourceUrl,
             stale,
             sharedSignal,
-            dependencies,
+            acquisitionDependencies,
           );
 
           fetched = outcome.document;
           acquisitionStatus = outcome.revalidated ? "revalidated" : "miss";
         } else {
-          const acquisitionDependencies = bomVersion
-            ? {
-                ...dependencies,
-                extractHtml: async (html: string, url: URL) => {
-                  const filtered = filterAndroidBomHtml(html, bomVersion);
-
-                  if (filtered === undefined) {
-                    throw new Error(`web_fetch: Android BOM version ${bomVersion} was not found.`);
-                  }
-
-                  return extractHtmlToMarkdown(filtered, url);
-                },
-              }
-            : dependencies;
-
           fetched = await fetchDocumentWithLlmsTxtSupport(
             sourceUrl,
             sharedSignal,
@@ -658,7 +667,10 @@ export async function executeWebFetch(
     };
   }
 
-  const resolvedFragment = resolveFragmentOffset(document, params.url);
+  const fragmentSurface = surface && document.surfaceView?.fragmentSelected ? surface : undefined;
+  const resolvedFragment = fragmentSurface
+    ? { fragment: fragmentSurface.selected, offset: 0, endOffset: undefined }
+    : resolveFragmentOffset(document, params.url);
   const fragmentOffset = resolvedFragment.offset;
   const fragmentMatched = resolvedFragment.fragment !== undefined && fragmentOffset !== undefined;
 
@@ -693,7 +705,9 @@ export async function executeWebFetch(
   const startingOffset = explicitOffset ?? fragmentOffset ?? FETCH_DEFAULT_OFFSET;
 
   const useFragment =
-    fragmentOffset !== undefined && (explicitOffset === undefined || params.query !== undefined);
+    !fragmentSurface &&
+    fragmentOffset !== undefined &&
+    (explicitOffset === undefined || params.query !== undefined);
 
   const hasFragmentRange = useFragment && resolvedFragment.endOffset !== undefined;
 
@@ -811,7 +825,9 @@ export async function executeWebFetch(
               "",
             ]
           : []),
-        ...(fragmentMatched ? ["[Starting at the requested URL fragment.]", ""] : []),
+        ...(fragmentMatched && !fragmentSurface
+          ? ["[Starting at the requested URL fragment.]", ""]
+          : []),
         ...(focused
           ? [
               focused.details.matchedSections > 0

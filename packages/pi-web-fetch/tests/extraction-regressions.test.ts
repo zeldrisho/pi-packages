@@ -121,6 +121,36 @@ describe("extraction regressions", () => {
     expect((await extractHtmlToMarkdown(incomplete, url)).surfaceView).toBeUndefined();
   });
 
+  it("recognizes linked ARIA tabs without treating ambiguous or external targets as panels", async () => {
+    const url = new URL("https://example.com/charts");
+    const controls = `<div role="tablist"><a role="tab" href="#daily">Today</a><a role="tab" href="#weekly">This week</a></div>`;
+    const daily = `<section role="tabpanel" id="daily"><p>Daily chart content.</p></section>`;
+    const weekly = `<section role="tabpanel" id="weekly" hidden><p>Weekly chart content.</p></section>`;
+    const html = `<html><head></head><body><main>${controls}${daily}${weekly}</main></body></html>`;
+    const result = await extractHtmlToMarkdown(html, url, "weekly");
+
+    expect(result.surfaceView).toMatchObject({
+      selected: "weekly",
+      omitted: 1,
+      fragmentSelected: true,
+      markdown: "Weekly chart content.",
+    });
+
+    const ambiguous = [
+      html.replace(weekly, `${weekly}${weekly}`),
+      html.replace(controls, `${controls}${controls}`),
+      html.replace(weekly, `<div>${weekly}</div>`),
+      html.replace('href="#daily"', 'href="/other#daily"'),
+      html.replace("<head>", '<head><base href="https://other.example/">'),
+    ];
+
+    for (const markup of ambiguous) {
+      const fallback = await extractHtmlToMarkdown(markup, url, "weekly");
+      expect(fallback.surfaceView).toBeUndefined();
+      expect(fallback.markdown).toContain("Daily chart content");
+    }
+  });
+
   it("preserves HTML tables as GFM tables", async () => {
     const html = `<html><body><main><article><h1>Compatibility</h1><table><thead><tr><th>Runtime</th><th>Supported</th></tr></thead><tbody><tr><td>Node 24</td><td>Yes</td></tr><tr><td>Node 22</td><td>No</td></tr></tbody></table><p>${substantial}</p></article></main></body></html>`;
     const result = await extractHtmlToMarkdown(html, new URL("https://example.com/table"));

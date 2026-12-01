@@ -24,6 +24,36 @@ let stalledBodyReady: (() => void) | null = null;
  * slow requests, and request-counted continuation fixtures.
  */
 function fixtureResponse(request: IncomingMessage, response: ServerResponse): void {
+  if (request.url === "/watchlist-charts") {
+    const charts = [
+      ["charts-24h", "Daily"],
+      ["charts-week", "Weekly"],
+      ["charts-alltime", "All-time"],
+    ];
+    const controls = charts
+      .map(([id, label]) => `<li class="tab"><a href="#${id}">${label}</a></li>`)
+      .join("");
+    const panes = charts
+      .map(
+        ([id, label]) =>
+          `<div id="${id}">${Array.from(
+            { length: 25 },
+            (_, i) => `<div class="card-panel sale-list-item">
+            <p class="app-name">${i + 1}. ${i === 0 ? "Shared Puzzle Game" : `${label} pick ${i + 1}`}</p>
+            <p class="app-dev">${label} chart developer ${i + 1}</p>
+          </div>`,
+          ).join("")}</div>`,
+      )
+      .join("");
+
+    response.setHeader("content-type", "text/html");
+    response.end(`<html><body><main><h1>Watchlist Charts</h1>
+      <h2 id="reading-the-charts">Reading the charts</h2><p>Compare rankings across three time periods.</p>
+      <div><div><ul class="tabs">${controls}</ul></div>${panes}</div></main></body></html>`);
+
+    return;
+  }
+
   if (request.url?.startsWith("/surface-guide")) {
     response.setHeader("content-type", "text/html");
     response.end(

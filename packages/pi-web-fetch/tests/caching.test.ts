@@ -1,5 +1,6 @@
+import { Check } from "typebox/value";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
-import { executeWebFetch, type FetchRemoteDependencies } from "../src/index";
+import { executeWebFetch, webFetchOutputSchema, type FetchRemoteDependencies } from "../src/index";
 import { createFetchHarness } from "./harness";
 
 describe("web_fetch caching", () => {
@@ -53,6 +54,63 @@ describe("web_fetch caching", () => {
     expect(full.content[0].text).toContain("APPONLY");
     expect(full.content[0].text).toContain("CLIONLY");
     expect(full.details.surface).toBeUndefined();
+  });
+
+  it("isolates fragment-selected charts from rank one through cached continuation", async () => {
+    const page = `${origin}/watchlist-charts`;
+    const fetch = async (params: Parameters<typeof executeWebFetch>[0]) => {
+      const result = await executeWebFetch(params, undefined, undefined, dependencies);
+
+      if (!Check(webFetchOutputSchema, result.structuredContent)) {
+        throw new Error("Unexpected structured web_fetch output");
+      }
+
+      return { ...result, structuredContent: result.structuredContent };
+    };
+    const charts = [
+      ["charts-24h", "Daily"],
+      ["charts-week", "Weekly"],
+      ["charts-alltime", "All-time"],
+    ];
+
+    for (const [id, label] of charts) {
+      const url = `${page}#${id}`;
+      const first = await fetch({ url, maxCharacters: 1000 });
+      const otherCharts = charts.filter(([otherId]) => otherId !== id);
+
+      expect(first.details.surface).toEqual({ selected: id, omitted: 2 });
+      expect(first.details.fragment).toEqual({ requested: id, matched: true, offset: 0 });
+      expect(first.content[0].text).toContain(`Showing tab "${id}"`);
+      expect(first.structuredContent?.markdown).toMatch(/^1\\?\. Shared Puzzle Game/);
+      expect(first.structuredContent?.markdown).toContain(`${label} chart developer 1`);
+      expect(first.structuredContent?.nextOffset).toBeDefined();
+
+      const next = await fetch({ url, offset: first.structuredContent?.nextOffset });
+
+      expect(next.details.cacheStatus).toBe("hit");
+      expect(next.details.offset).toBe(first.structuredContent?.nextOffset);
+      expect(next.structuredContent?.markdown).toContain(`${label} pick 25`);
+      expect(next.structuredContent?.markdown).not.toContain("Shared Puzzle Game");
+
+      for (const [, other] of otherCharts) {
+        expect(first.structuredContent?.markdown).not.toContain(`${other} chart developer`);
+        expect(next.structuredContent?.markdown).not.toContain(`${other} chart developer`);
+      }
+    }
+
+    const focused = await fetch({ url: `${page}#charts-week`, query: "Weekly pick 25" });
+    expect(focused.details.cacheStatus).toBe("hit");
+    expect(focused.structuredContent?.markdown).toContain("Weekly pick 25");
+    expect(focused.structuredContent?.markdown).not.toMatch(/Daily pick|All-time pick/);
+
+    for (const url of [page, `${page}#reading-the-charts`]) {
+      const full = await fetch({ url, maxCharacters: 12_000 });
+      expect(full.details.surface).toBeUndefined();
+      if (url.includes("#")) expect(full.details.fragment?.matched).toBe(true);
+      for (const [, label] of charts) {
+        expect(full.structuredContent?.markdown).toContain(`${label} chart developer 1`);
+      }
+    }
   });
 
   it("suggests a linked page with the requested fragment when the local fragment is missing", async () => {
