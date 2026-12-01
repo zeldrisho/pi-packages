@@ -56,6 +56,7 @@ describe("web_fetch disk cache", () => {
 
     const filename = stableKeyHash(key);
     expect(filename).toMatch(/^[a-f0-9]{64}$/u);
+    expect(filename).not.toBe(stableKeyHash("https://example.com/a/b?c=1&d=3"));
     const fileStat = await stat(join(directory, filename));
     expect(fileStat.isFile()).toBe(true);
     expect(fileStat.mode & 0o777).toBe(0o600);

@@ -126,7 +126,8 @@ describe("prompt preservation", () => {
     expect(result.messages?.[0]?.content).toBe(
       `<env>\n Working directory: ${process.cwd()}\n</env>\n\nYou are Pi.`,
     );
-    expect(result.messages?.[1]).toEqual(messages[1]);
+    expect(result.messages?.[1]).toEqual({ role: "user", content: "<cwd>/user</cwd>" });
+    expect(messages[1]?.content).toBe("<cwd>/user</cwd>");
     expect(messages[0]?.content).toBe("You are Pi.");
   });
   it("recognizes structured env content without matching text outside a block", () => {

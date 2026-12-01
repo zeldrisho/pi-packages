@@ -58,9 +58,11 @@ export function urlFragment(rawUrl: string): string | undefined {
 export function fragmentTabId(rawUrl: string): string | undefined {
   const fragment = urlFragment(rawUrl);
 
-  return fragment && /^[\w.:-]{1,80}$/u.test(fragment) && !SOURCE_LINE_ANCHOR.test(fragment)
-    ? fragment
-    : undefined;
+  return fragment && isFragmentTabId(fragment) ? fragment : undefined;
+}
+
+export function isFragmentTabId(fragment: string): boolean {
+  return /^[\w.:-]{1,80}$/u.test(fragment) && !SOURCE_LINE_ANCHOR.test(fragment);
 }
 
 /** Resolves heading and source-location URL fragments against a fetched document. */

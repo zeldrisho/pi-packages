@@ -35,14 +35,26 @@ describe("web_search web-mode parameters", () => {
     const params = { query, country: "DE", safesearch: "off", extraSnippets: true } as const;
     await tool.execute("default", { query }, undefined, undefined);
     const result = await tool.execute("custom", params, undefined, undefined);
-    await tool.execute("other-country", { ...params, country: "US" }, undefined, undefined);
+    const variants = [
+      { ...params, country: "US" },
+      { ...params, safesearch: "strict" },
+      { ...params, extraSnippets: false },
+    ] as const;
+
+    for (const [index, variant] of variants.entries()) {
+      const distinct = await tool.execute(`variant-${index}`, variant, undefined, undefined);
+      expect(distinct.details.cached).toBe(false);
+    }
+
     const repeated = await tool.execute("cached", params, undefined, undefined);
 
     expect(repeated.details.cached).toBe(true);
     expect(repeated.content).toEqual(result.content);
-    expect(urls).toHaveLength(3);
-    const [defaults, custom, otherCountry] = urls;
+    expect(urls).toHaveLength(5);
+    const [defaults, custom, otherCountry, otherSafesearch, withoutSnippets] = urls;
     expect(otherCountry?.searchParams.get("country")).toBe("US");
+    expect(otherSafesearch?.searchParams.get("safesearch")).toBe("strict");
+    expect(withoutSnippets?.searchParams.has("extra_snippets")).toBe(false);
     expect(defaults?.href).toMatch(/^https:\/\/api\.search\.brave\.com\/res\/v1\/web\/search\?/u);
     expect(Object.fromEntries(defaults?.searchParams ?? [])).toMatchObject({
       count: "5",

@@ -316,9 +316,9 @@ describe("segmented compaction", () => {
       contextWindow: 40_000,
       branchEntries: [
         { type: "message" },
-        { type: "compaction", details: "not-an-object" },
-        { type: "compaction", details: { readFiles: [1, 2] } },
         { type: "compaction", details: { readFiles: ["old.ts"], modifiedFiles: ["old-mod.ts"] } },
+        { type: "compaction", details: "not-an-object" },
+        { type: "compaction", details: { readFiles: [1, 2], modifiedFiles: [] } },
       ],
     });
 
@@ -329,9 +329,9 @@ describe("segmented compaction", () => {
       readFiles: ["old.ts", "src/read-only.ts"],
       modifiedFiles: ["old-mod.ts", "src/edited.ts", "src/written.ts"],
     });
-    expect(summary).toMatch(
-      /<read-files>[\s\S]*old\.ts[\s\S]*src\/read-only\.ts[\s\S]*<\/read-files>/,
-    );
+    const readFiles = /<read-files>([\s\S]*?)<\/read-files>/.exec(summary)?.[1];
+    expect(readFiles).toMatch(/old\.ts[\s\S]*src\/read-only\.ts/);
+    expect(readFiles).not.toContain("src/edited.ts");
     expect(summary).toMatch(
       /<modified-files>[\s\S]*old-mod\.ts[\s\S]*src\/edited\.ts[\s\S]*src\/written\.ts[\s\S]*<\/modified-files>/,
     );

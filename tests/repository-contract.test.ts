@@ -53,11 +53,6 @@ const expectedTypeScriptConfiguration = {
   include: ["src", "tests"],
 };
 
-const expectedContentOnlyTypeScriptConfiguration = {
-  extends: "../../tsconfig.json",
-  files: [],
-};
-
 const synchronizedInfrastructurePairs = [
   ["packages/pi-web-fetch/src/cache.ts", "packages/pi-web-search/src/cache.ts"],
   ["packages/pi-web-fetch/src/inflight.ts", "packages/pi-web-search/src/inflight.ts"],
@@ -180,6 +175,9 @@ describe("repository contracts", () => {
 
     const positions = steps.map((step) => releaseWorkflow.indexOf(`- name: ${step}\n`));
     expect(positions.every((position, i) => position > (positions[i - 1] ?? -1))).toBe(true);
+
+    const publish = releaseWorkflow.slice(positions[2], positions[3]);
+    expect(publish).toMatch(/^\s*if:\s*steps\.registry\.outputs\.exists == 'false'\s*$/m);
 
     const verification = releaseWorkflow.slice(positions[3], positions[4]);
     expect(verification).toContain("vp pm pack -- --json");
@@ -414,10 +412,6 @@ describe("repository contracts", () => {
       const packageDirectory = join(packagesDirectory, directory);
       const manifest = JSON.parse(await readFile(join(packageDirectory, "package.json"), "utf8"));
 
-      const typeScriptConfiguration = JSON.parse(
-        await readFile(join(packageDirectory, "tsconfig.json"), "utf8"),
-      );
-
       const contentOnly = contentOnlyPackages.get(directory);
 
       const expectedName = `@zeldrisho/${directory}`;
@@ -468,15 +462,13 @@ describe("repository contracts", () => {
         fail(`${manifest.name} content-only packages must not declare dependencies`);
       }
 
-      const expectedPackageTypeScriptConfiguration = contentOnly
-        ? expectedContentOnlyTypeScriptConfiguration
-        : expectedTypeScriptConfiguration;
+      const tsconfigPath = join(packageDirectory, "tsconfig.json");
 
-      if (
-        JSON.stringify(typeScriptConfiguration) !==
-        JSON.stringify(expectedPackageTypeScriptConfiguration)
-      ) {
-        fail(`${manifest.name} tsconfig.json does not match its package type`);
+      if (contentOnly) {
+        await expect(readFile(tsconfigPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+      } else {
+        const typeScriptConfiguration: unknown = JSON.parse(await readFile(tsconfigPath, "utf8"));
+        expect(typeScriptConfiguration, tsconfigPath).toEqual(expectedTypeScriptConfiguration);
       }
 
       const packageFiles = contentOnly
@@ -509,7 +501,13 @@ describe("repository contracts", () => {
         fail(`${manifest.name} must expose only ./src/index.ts as its Pi extension`);
       }
 
-      if (!readme.includes(`pi install npm:${manifest.name}`)) {
+      const catalogRow = readme
+        .split("\n")
+        .find((line) => line.includes(`](packages/${directory})`));
+      const pendingFirstRelease =
+        manifest.version === "0.1.0" && catalogRow?.includes("Pending first npm release");
+
+      if (!pendingFirstRelease && !catalogRow?.includes(`pi install npm:${manifest.name}`)) {
         fail(`README package catalog is missing the install command for ${manifest.name}`);
       }
     }

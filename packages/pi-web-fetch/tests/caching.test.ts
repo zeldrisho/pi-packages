@@ -73,6 +73,9 @@ describe("web_fetch caching", () => {
       ["charts-alltime", "All-time"],
     ];
 
+    // The full-page entry must not mask a tab that hasn't been fetched yet.
+    expect((await fetch({ url: page })).details.cacheStatus).toBe("miss");
+
     for (const [id, label] of charts) {
       const url = `${page}#${id}`;
       const first = await fetch({ url, maxCharacters: 1000 });
@@ -106,6 +109,7 @@ describe("web_fetch caching", () => {
     for (const url of [page, `${page}#reading-the-charts`]) {
       const full = await fetch({ url, maxCharacters: 12_000 });
       expect(full.details.surface).toBeUndefined();
+      expect(full.details.cacheStatus).toBe("hit");
       if (url.includes("#")) expect(full.details.fragment?.matched).toBe(true);
       for (const [, label] of charts) {
         expect(full.structuredContent?.markdown).toContain(`${label} chart developer 1`);
@@ -129,6 +133,14 @@ describe("web_fetch caching", () => {
       requested: "trustpolicyexclude",
       matched: false,
     });
+
+    const full = await executeWebFetch(
+      { url: `${origin}/fragment-index` },
+      undefined,
+      undefined,
+      dependencies,
+    );
+    expect(full.details.cacheStatus).toBe("hit");
   });
 
   it("starts GitHub-style source fetches at line fragments", async () => {
@@ -183,6 +195,16 @@ describe("web_fetch caching", () => {
       undefined,
       dependencies,
     );
+
+    expect(linked.details.cacheStatus).toBe("miss");
+    expect(setext.details.cacheStatus).toBe("hit");
+    const full = await executeWebFetch(
+      { url: `${origin}/markdown-fragments.md` },
+      undefined,
+      undefined,
+      dependencies,
+    );
+    expect(full.details.cacheStatus).toBe("hit");
 
     expect(linked.details.fragment).toMatchObject({
       requested: "linked-style-guide",

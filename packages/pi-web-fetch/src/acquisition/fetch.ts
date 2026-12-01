@@ -294,6 +294,7 @@ async function documentFromDecoded(
   let markdown: string;
   let title: string | undefined;
   let fragmentOffsets: Record<string, number> | undefined;
+  let fragmentTabs: string[] | undefined;
   let surfaceView: CompleteDocument["surfaceView"];
   let extractor: CompleteDocument["extractor"] = "raw";
   let describedBy: string | undefined = linkHints.describedBy;
@@ -308,6 +309,7 @@ async function documentFromDecoded(
     markdown = extracted.markdown;
     title = extracted.title;
     fragmentOffsets = extracted.fragmentOffsets;
+    fragmentTabs = extracted.fragmentTabs;
     surfaceView = extracted.surfaceView;
     extractor = extracted.extractor;
     githubReadme = extracted.githubReadme === true;
@@ -422,6 +424,7 @@ async function documentFromDecoded(
     contentType,
     markdown,
     fragmentOffsets,
+    fragmentTabs,
     surfaceView,
     title,
     extractor,

@@ -10,7 +10,7 @@ Monorepo for my personal Pi extensions, prompt templates, and themes.
 | [`pi-opencode-free`](packages/pi-opencode-free) | Extension       | Use OpenCode's free-tier models                        | `pi install npm:@zeldrisho/pi-opencode-free` |
 | [`pi-web-fetch`](packages/pi-web-fetch)         | Extension       | Fetch public web pages as bounded Markdown             | `pi install npm:@zeldrisho/pi-web-fetch`     |
 | [`pi-web-search`](packages/pi-web-search)       | Extension       | Search the web with Brave Search                       | `pi install npm:@zeldrisho/pi-web-search`    |
-| [`pi-init`](packages/pi-init)                   | Prompt template | Generate an `AGENTS.md` contributor guide with `/init` | `pi install npm:@zeldrisho/pi-init`          |
+| [`pi-init`](packages/pi-init)                   | Prompt template | Generate an `AGENTS.md` contributor guide with `/init` | Pending first npm release                    |
 | [`pi-catppuccin`](packages/pi-catppuccin)       | Theme           | Catppuccin Mocha theme for Pi                          | `pi install npm:@zeldrisho/pi-catppuccin`    |
 
 Install only the packages or resources you need using the commands above. See each package README for configuration, behavior, and usage.

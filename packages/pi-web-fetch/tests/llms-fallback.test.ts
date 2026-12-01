@@ -626,6 +626,35 @@ describe("executeWebFetch llms.txt support", () => {
     },
   );
 
+  it("reuses preferred Markdown for headings without masking fragment tabs", async () => {
+    const url = `https://alternate-tabs.example.com/page-${process.pid}`;
+    const html = `<html><body><main><article><h1>Guide</h1><p>${"The HTML guide explains the setup process. ".repeat(30)}</p>
+      <ul class="tabs"><li class="tab"><a href="#daily">Daily</a></li><li class="tab"><a href="#weekly">Weekly</a></li></ul>
+      <section id="daily"><p>Daily panel content.</p></section>
+      <section id="weekly" hidden><p>Weekly panel content.</p></section></article></main></body></html>`;
+    const { dependencies, requests } = recordingDependencies((href) => {
+      if (href === `${url}.md`) return fakeResponse(200, "text/markdown", LLMS_TXT);
+      if (href !== url) return fakeResponse(404, "text/plain", "Not Found");
+
+      return fakeResponse(200, "text/html", html, {
+        link: `<${url}.md>; rel="alternate"; type="text/markdown"`,
+      });
+    });
+    const fetch = async (requestedUrl: string) =>
+      executeWebFetch({ url: requestedUrl }, undefined, undefined, dependencies);
+
+    expect((await fetch(url)).details.markdownAlternateFallback).toBe(true);
+    const beforeHeading = requests.length;
+    const heading = await fetch(`${url}#example-site`);
+    expect(heading.details).toMatchObject({ cacheStatus: "hit", markdownAlternateFallback: true });
+    expect(requests).toHaveLength(beforeHeading);
+
+    const tab = await fetch(`${url}#weekly`);
+    expect(tab.details.surface).toEqual({ selected: "weekly", omitted: 1 });
+    expect(tab.content[0]?.text).toContain("Weekly panel content.");
+    expect(tab.content[0]?.text).not.toContain("Daily panel content.");
+  });
+
   it("preserves the empty-content error when no fallback is available", async () => {
     const { dependencies } = recordingDependencies((href) =>
       href.endsWith("/llms.txt")

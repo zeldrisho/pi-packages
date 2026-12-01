@@ -2,8 +2,8 @@ import { parseHTML } from "linkedom";
 import type { DefuddleResponse } from "defuddle/node";
 import { stripExtractedCssCruft } from "./markdown-cleanup.ts";
 import { buildFragmentOffsets } from "./fragment-index.ts";
-import { urlFragment, urlWithoutFragment } from "./fragments.ts";
-import type { CompleteDocument } from "./content.ts";
+import { isFragmentTabId, urlFragment, urlWithoutFragment } from "./fragments.ts";
+import { MAX_CACHED_FRAGMENT_TABS, type CompleteDocument } from "./content.ts";
 import { assertConversionDepth } from "./complexity.ts";
 import { hasJavaScriptMarkers, isSparseExtraction } from "./evidence.ts";
 
@@ -102,15 +102,10 @@ function normalizeFragmentDocument(document: Document): void {
 
   const html = document.createElement("html");
   const head = document.createElement("head");
-  const body = document.createElement("body");
+  const body = root?.tagName === "BODY" ? root : document.createElement("body");
+  const nodes = body === root ? [] : [...document.childNodes];
   html.appendChild(head);
   html.appendChild(body);
-
-  const nodes = root
-    ? root.tagName === "BODY"
-      ? [...root.childNodes]
-      : [...document.childNodes]
-    : [...document.childNodes];
 
   for (const node of nodes) {
     if (node.nodeType === 3) {
@@ -138,24 +133,30 @@ function normalizeFragmentDocument(document: Document): void {
   document.insertBefore(html, document.firstChild);
 }
 
-/** Removes explicitly hidden body elements before either extractor can promote them to content. */
-function removeHiddenBodyElements(document: Document): void {
-  for (const element of document.body.querySelectorAll("[hidden], [aria-hidden], [style]")) {
-    const style = element.getAttribute("style") ?? "";
+function isExplicitlyHidden(element: Element): boolean {
+  return (
+    element.hasAttribute("hidden") ||
+    element.getAttribute("aria-hidden")?.trim().toLowerCase() === "true" ||
+    /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!important\s*)?(?:;|$)/i.test(
+      element.getAttribute("style") ?? "",
+    )
+  );
+}
 
-    const hiddenStyle =
-      /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!important\s*)?(?:;|$)/i.test(
-        style,
-      );
+/** Removes hidden content, preserving the body element for fallback extraction. */
+function removeHiddenBodyElements(document: Document): boolean {
+  const { body } = document;
 
-    if (
-      element.hasAttribute("hidden") ||
-      element.getAttribute("aria-hidden")?.trim().toLowerCase() === "true" ||
-      hiddenStyle
-    ) {
-      element.remove();
-    }
+  if (isExplicitlyHidden(body)) {
+    body.replaceChildren();
+    return true;
   }
+
+  for (const element of body.querySelectorAll("[hidden], [aria-hidden], [style]")) {
+    if (isExplicitlyHidden(element)) element.remove();
+  }
+
+  return false;
 }
 
 /** Detects an explicitly marked but empty main region with a script in place of content. */
@@ -536,7 +537,10 @@ async function extractHtmlDocument(
 
     stripChromeWrappers(document, baseUrl);
     advertised = readAdvertisedLinks(document, baseUrl);
-    removeHiddenBodyElements(document);
+
+    if (removeHiddenBodyElements(document)) {
+      return { markdown: "", extractor: "basic", ...advertised };
+    }
 
     githubReadme = isolateGitHubReadme(document, baseUrl);
 
@@ -611,6 +615,8 @@ function selectSurfaceHtml(html: string, url: URL): SurfaceHtml | undefined {
   const selected = values[0];
   const { document } = parseHTML(html);
   normalizeFragmentDocument(document);
+
+  if (isExplicitlyHidden(document.body)) return undefined;
   const candidates: { panes: Element[]; chosen: Element }[] = [];
 
   // Standard ARIA controls identify their panels by ID. The query value must
@@ -692,20 +698,20 @@ function selectSurfaceHtml(html: string, url: URL): SurfaceHtml | undefined {
   return { html: document.documentElement.outerHTML, selected, omitted: panes.length - 1 };
 }
 
-/** Isolates a tab explicitly selected by a same-page link, not an ordinary anchor. */
-function selectFragmentTabHtml(html: string, url: URL, selected: string): SurfaceHtml | undefined {
+/** Indexes unambiguous same-page tab links so ordinary anchors can reuse the full page. */
+function fragmentTabPanes(html: string, url: URL): Map<string, { pane: Element; omitted: number }> {
+  const selections = new Map<string, { pane: Element; omitted: number }>();
   const { document } = parseHTML(html);
   normalizeFragmentDocument(document);
   const groups = document.querySelectorAll('ul.tabs, [role="tablist"]');
 
-  if (!groups.length) return undefined;
+  if (!groups.length || isExplicitlyHidden(document.body)) return selections;
   const baseHref = document.querySelector("base[href]")?.getAttribute("href");
 
-  if (
-    baseHref &&
-    urlWithoutFragment(new URL(baseHref, url).href) !== urlWithoutFragment(url.href)
-  ) {
-    return undefined;
+  if (baseHref) {
+    const base = URL.parse(baseHref, url);
+
+    if (!base || urlWithoutFragment(base.href) !== urlWithoutFragment(url.href)) return selections;
   }
 
   const byId = new Map<string, Element | null>();
@@ -714,7 +720,7 @@ function selectFragmentTabHtml(html: string, url: URL, selected: string): Surfac
     byId.set(pane.id, byId.has(pane.id) ? null : pane);
   }
 
-  let selection: { pane: Element; omitted: number } | undefined;
+  const seen = new Set<string>();
 
   for (const group of groups) {
     const materialize = group.matches("ul.tabs");
@@ -736,32 +742,42 @@ function selectFragmentTabHtml(html: string, url: URL, selected: string): Surfac
 
       return target === null || target === id ? id : undefined;
     });
-    const index = ids.indexOf(selected);
-
-    if (index === -1 || new Set(ids).size !== ids.length) continue;
+    if (new Set(ids).size !== ids.length) continue;
     const panes = ids.map((id) => (id === undefined ? undefined : byId.get(id)));
-    const pane = panes[index];
+    const parent = panes[0]?.parentElement;
 
     if (
-      !pane?.parentElement ||
+      !parent ||
       panes.some(
-        (other) =>
-          !other ||
-          other.parentElement !== pane.parentElement ||
-          other.contains(group) ||
-          (!materialize && other.getAttribute("role") !== "tabpanel"),
+        (pane) =>
+          !pane ||
+          pane.parentElement !== parent ||
+          pane.contains(group) ||
+          (!materialize && pane.getAttribute("role") !== "tabpanel"),
       )
     ) {
       continue;
     }
 
-    if (selection) return undefined;
-    selection = { pane, omitted: panes.length - 1 };
+    for (const [index, pane] of panes.entries()) {
+      const id = ids[index];
+
+      if (!pane || !id || !isFragmentTabId(id)) continue;
+
+      if (seen.has(id)) {
+        selections.delete(id);
+      } else if (pane.textContent?.trim()) {
+        selections.set(id, { pane, omitted: panes.length - 1 });
+      }
+
+      seen.add(id);
+    }
   }
 
-  if (!selection?.pane.textContent?.trim()) return undefined;
-  const { pane, omitted } = selection;
+  return selections;
+}
 
+function materializeFragmentTab(selected: string, pane: Element, omitted: number): SurfaceHtml {
   revealPane(pane);
 
   return {
@@ -799,6 +815,9 @@ function noscriptFallbackHtml(html: string): string | undefined {
 
   try {
     const { document } = parseHTML(html);
+    normalizeFragmentDocument(document);
+
+    if (isExplicitlyHidden(document.body)) return undefined;
 
     sections = [...document.querySelectorAll("noscript")].flatMap((block) => {
       const inner = block.innerHTML.trim();
@@ -876,24 +895,31 @@ export async function extractHtmlToMarkdown(
   baseUrl: URL,
   fragmentTab?: string,
 ): Promise<
-  Awaited<ReturnType<typeof extractHtmlDocument>> & Pick<CompleteDocument, "surfaceView">
+  Awaited<ReturnType<typeof extractHtmlDocument>> &
+    Pick<CompleteDocument, "surfaceView" | "fragmentTabs">
 > {
   assertConversionDepth(html);
   const primary = await extractHtmlDocument(html, baseUrl);
   const complete = (await extractNoscriptFallback(html, baseUrl, primary)) ?? primary;
 
   try {
-    const surface =
-      selectSurfaceHtml(html, baseUrl) ??
-      (fragmentTab ? selectFragmentTabHtml(html, baseUrl, fragmentTab) : undefined);
+    let surface = selectSurfaceHtml(html, baseUrl);
+    const tabs = surface ? undefined : fragmentTabPanes(html, baseUrl);
+    const pane = fragmentTab ? tabs?.get(fragmentTab) : undefined;
 
-    if (!surface) return complete;
-    const view = await extractHtmlDocument(surface.html, baseUrl);
+    if (pane && fragmentTab) surface = materializeFragmentTab(fragmentTab, pane.pane, pane.omitted);
+    const view = surface ? await extractHtmlDocument(surface.html, baseUrl) : undefined;
 
-    if (!view.markdown.trim()) return complete;
+    if (pane && fragmentTab && !view?.markdown.trim()) tabs?.delete(fragmentTab);
+    // Leave oversized inventories unknown rather than misclassifying a valid tab.
+    const fragmentTabs =
+      (tabs?.size ?? 0) <= MAX_CACHED_FRAGMENT_TABS ? [...(tabs?.keys() ?? [])] : undefined;
+
+    if (!surface || !view?.markdown.trim()) return { ...complete, fragmentTabs };
 
     return {
       ...complete,
+      fragmentTabs,
       surfaceView: {
         selected: surface.selected,
         omitted: surface.omitted,

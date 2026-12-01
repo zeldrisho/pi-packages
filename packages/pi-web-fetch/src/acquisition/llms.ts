@@ -413,7 +413,11 @@ export async function fetchDocumentWithLlmsTxtSupport(
       );
 
       if (isSafeToProbe(toAbsoluteUrl(spec.url), primary.url) && spec.openapiSpec) {
-        return { ...spec, representationFallback: "swagger-spec" };
+        return {
+          ...spec,
+          fragmentTabs: primary.fragmentTabs,
+          representationFallback: "swagger-spec",
+        };
       }
     } catch (error) {
       if (signal?.aborted) throw error;
@@ -452,6 +456,7 @@ export async function fetchDocumentWithLlmsTxtSupport(
         ) {
           return {
             ...alternate,
+            fragmentTabs: primary.fragmentTabs,
             markdownAlternateFallback: true,
             markdownAlternateReason: advertised ? "advertised" : "preferred",
             llmsTxtIndexUrl: index?.url,
@@ -481,6 +486,7 @@ export async function fetchDocumentWithLlmsTxtSupport(
     if (alternate && markdownAlternate) {
       return {
         ...alternate,
+        fragmentTabs: primary.fragmentTabs,
         markdownAlternateFallback: true,
         markdownAlternateReason: "advertised",
       };

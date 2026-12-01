@@ -224,6 +224,19 @@ describe("extraction regressions", () => {
     }
   });
 
+  it.each(["hidden", 'aria-hidden=" TRUE "', 'style="display: none"'])(
+    "omits a body marked %s, including its noscript fallback",
+    async (attribute) => {
+      const body = `<body ${attribute}><main><p>${substantial}</p></main><script>${"x".repeat(5000)}</script><noscript><p>${substantial}</p></noscript></body>`;
+      const url = new URL("https://example.com/hidden-body");
+
+      for (const html of [body, `<html>${body}</html>`]) {
+        expect(htmlToMarkdownFallback(html)).toBe("");
+        expect(await extractHtmlToMarkdown(html, url)).toMatchObject({ markdown: "" });
+      }
+    },
+  );
+
   it("omits hidden elements but retains visible content in both extraction paths", async () => {
     const html = `<html><body><main><article><h1>Guide</h1><p>${substantial}</p>
       <p hidden>HiddenByAttribute</p><p aria-hidden="true">HiddenByAria</p>

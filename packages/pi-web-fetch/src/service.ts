@@ -9,7 +9,11 @@ import {
   type AgentToolResult,
 } from "@earendil-works/pi-coding-agent";
 import { ExpiringLruCache, stableKeyHash, canonicalKey, type CachePersistence } from "./cache";
-import { sliceCompleteDocument, type CompleteDocument } from "./document/content.ts";
+import {
+  MAX_CACHED_FRAGMENT_TABS,
+  sliceCompleteDocument,
+  type CompleteDocument,
+} from "./document/content.ts";
 import { revalidateCompleteDocument, type FetchRemoteDependencies } from "./acquisition/fetch.ts";
 import { fetchDocumentWithLlmsTxtSupport } from "./acquisition/llms.ts";
 import { extractHtmlToMarkdown, filterAndroidBomHtml } from "./document/extract.ts";
@@ -33,7 +37,7 @@ const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CACHE_STALE_RETENTION_MS = 7 * CACHE_TTL_MS;
 
 // Bump when HTML extraction changes must invalidate persisted results, even fresh ones.
-const HTML_EXTRACTION_CACHE_VERSION = 1;
+const HTML_EXTRACTION_CACHE_VERSION = 2;
 
 const CACHE_MAX_ENTRIES = 100;
 
@@ -43,7 +47,6 @@ const MAX_INFLIGHT_REQUESTS = 100;
 
 interface CacheDimensions {
   surfaceExtraction?: number;
-  fragmentTab?: string;
   androidBomVersion?: string;
 }
 
@@ -353,6 +356,9 @@ const completeDocumentCacheSchema = Type.Object(
     url: Type.String(),
     contentType: Type.String(),
     markdown: Type.String(),
+    fragmentTabs: Type.Optional(
+      Type.Array(Type.String({ maxLength: 80 }), { maxItems: MAX_CACHED_FRAGMENT_TABS }),
+    ),
     surfaceView: Type.Optional(
       Type.Object({
         selected: Type.String({ maxLength: 80 }),
@@ -444,7 +450,8 @@ const fetchCache = new ExpiringLruCache<string, CompleteDocument>(
   CACHE_MAX_MARKDOWN_BYTES,
   (document) =>
     encoder.encode(document.markdown).byteLength +
-    encoder.encode(document.surfaceView?.markdown ?? "").byteLength,
+    encoder.encode(document.surfaceView?.markdown ?? "").byteLength +
+    (document.fragmentTabs?.reduce((length, id) => length + id.length, 0) ?? 0),
   undefined,
   fetchCachePersistence,
 );
@@ -536,21 +543,40 @@ export async function executeWebFetch(
 
   if (safeUrl(sourceUrl)?.searchParams.has("tab")) cacheDimensions.surfaceExtraction = 1;
 
-  if (fragmentTab) cacheDimensions.fragmentTab = fragmentTab;
-
   if (bomVersion) cacheDimensions.androidBomVersion = bomVersion;
 
   const cacheKey = canonicalKey({ url: sourceUrl, ...cacheDimensions });
-
-  let document = fetchCache.get(cacheKey);
+  const tabKey = fragmentTab
+    ? canonicalKey({ url: sourceUrl, ...cacheDimensions, fragmentTab })
+    : undefined;
+  const canonical = fetchCache.get(cacheKey);
   const now = Date.now();
+  const isFresh = (entry: CompleteDocument | undefined): boolean =>
+    Boolean(
+      entry &&
+      !entry.llmsTxtFallback &&
+      !entry.extractionDiagnostics?.botWall &&
+      (entry.cachedAt === undefined || now - entry.cachedAt < CACHE_TTL_MS),
+    );
+  const canonicalMatches =
+    !fragmentTab ||
+    (canonical?.fragmentTabs
+      ? !canonical.fragmentTabs.includes(fragmentTab)
+      : canonical?.extractor === "raw" &&
+        !canonical.markdownAlternateFallback &&
+        !canonical.representationFallback &&
+        !canonical.llmsTxtFallback);
+  let document = canonicalMatches ? canonical : undefined;
 
-  const fresh = Boolean(
-    document &&
-    !document.llmsTxtFallback &&
-    !document.extractionDiagnostics?.botWall &&
-    (document.cachedAt === undefined || now - document.cachedAt < CACHE_TTL_MS),
-  );
+  if (fragmentTab && tabKey && !isFresh(document)) {
+    const tab = fetchCache.get(tabKey);
+
+    if (tab?.surfaceView?.fragmentSelected && tab.surfaceView.selected === fragmentTab) {
+      document = tab;
+    }
+  }
+
+  const fresh = isFresh(document);
 
   let cacheStatus: CacheStatus = fresh ? "hit" : "miss";
   onUpdate?.({
@@ -589,8 +615,9 @@ export async function executeWebFetch(
           }
         : dependencies;
 
+    // Keep pending fragment selections separate until extraction identifies the view.
     const acquisition = await inflightFetches.run(
-      cacheKey,
+      tabKey ?? cacheKey,
       async (sharedSignal) => {
         let fetched: CompleteDocument;
         let acquisitionStatus: FetchAcquisition["cacheStatus"] = "miss";
@@ -626,7 +653,11 @@ export async function executeWebFetch(
         }
 
         if (!fetched.extractionDiagnostics?.botWall) {
-          fetchCache.set(cacheKey, fetched, Date.now() + CACHE_STALE_RETENTION_MS);
+          const storageKey = fetched.surfaceView?.fragmentSelected ? tabKey : cacheKey;
+
+          if (storageKey) {
+            fetchCache.set(storageKey, fetched, Date.now() + CACHE_STALE_RETENTION_MS);
+          }
         }
 
         return { document: fetched, cacheStatus: acquisitionStatus };
