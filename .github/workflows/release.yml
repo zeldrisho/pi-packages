@@ -86,7 +86,7 @@ jobs:
           PACKAGE_VERSION: ${{ fromJSON(steps.pkg.outputs.result).version }}
         run: |
           encoded_name="$(node -e 'process.stdout.write(encodeURIComponent(process.env.PACKAGE_NAME))')"
-          status="$(curl --silent --show-error --output "$RUNNER_TEMP/registry.json" --write-out '%{http_code}' "https://registry.npmjs.org/$encoded_name/$PACKAGE_VERSION")"
+          status="$(curl --silent --show-error --max-time 10 --header 'Cache-Control: no-cache' --output "$RUNNER_TEMP/registry.json" --write-out '%{http_code}' "https://registry.npmjs.org/$encoded_name/$PACKAGE_VERSION")"
           case "$status" in
             404) echo "exists=false" >> "$GITHUB_OUTPUT" ;;
             200) echo "exists=true" >> "$GITHUB_OUTPUT" ;;
@@ -111,17 +111,19 @@ jobs:
           if [[ "$VERSION_EXISTED" == false ]]; then
             encoded_name="$(node -e 'process.stdout.write(encodeURIComponent(process.env.PACKAGE_NAME))')"
             registry_url="https://registry.npmjs.org/$encoded_name/$PACKAGE_VERSION"
-            # A newly published version may not be visible immediately.
-            for attempt in 1 2 3 4 5 6; do
-              status="$(curl --silent --show-error --output "$RUNNER_TEMP/registry.json" --write-out '%{http_code}' "$registry_url")"
+            # npm can accept a publish before the version becomes publicly visible.
+            # Check immediately, then back off for about four minutes.
+            for delay in 0 5 10 20 30 30 30 30 30 30 30; do
+              if (( delay > 0 )); then sleep "$delay"; fi
+              status="$(curl --silent --show-error --max-time 10 --header 'Cache-Control: no-cache' --output "$RUNNER_TEMP/registry.json" --write-out '%{http_code}' "$registry_url")"
               case "$status" in
                 200) break ;;
-                404) if [[ "$attempt" != 6 ]]; then sleep 5; fi ;;
+                404) echo "Waiting for $PACKAGE_NAME@$PACKAGE_VERSION to become visible on npm (HTTP 404)." ;;
                 *) echo "Unexpected npm registry response: HTTP $status" >&2; exit 1 ;;
               esac
             done
             if [[ "$status" != 200 ]]; then
-              echo "Published version is not visible on npm: $PACKAGE_NAME@$PACKAGE_VERSION" >&2
+              echo "Published version is not visible on npm: $PACKAGE_NAME@$PACKAGE_VERSION. Rerun once it is visible; do not republish." >&2
               exit 1
             fi
           fi

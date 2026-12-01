@@ -32,8 +32,8 @@ GitHub release, npm version, provenance, and tarball contents. The workflow is
 safe to retry after partial completion: it checks the exact npm version and
 publishes only on a confirmed `404`. Before creating or verifying the GitHub
 release, it checks that the registry name, version, and tarball integrity match
-what the workflow packed. The workflow retries `404` briefly after publishing
-and stops on other registry errors. If an existing GitHub release is found, it
+what the workflow packed. The workflow backs off on `404` for about four minutes
+after publishing and stops on other registry errors. If an existing GitHub release is found, it
 must match the tag, commit, and expected title. Published versions are immutable,
 so investigate any mismatch rather than attempting to overwrite or republish them.
 
@@ -47,7 +47,7 @@ Record only user-visible features, fixes, security changes, and usage or compati
 
 ## Recovery and bootstrap
 
-If a tagged release fails, first check `npm view <package>@<version>`. If the version is already on npm, repair the failed step and retry the workflow on the same tag without republishing. If you confirm the version was not published and the tagged commit needs correction, delete any partial GitHub release and the remote tag, correct the commit, and recreate the tag.
+If a tagged release fails, first check `npm view <package>@<version>`. If the publish step reported success but npm still returns `404`, wait until the version is visible before rerunning; do not republish. If the version is already on npm, repair the failed step if needed and retry the workflow on the same tag without republishing. If you confirm the version was not published and the tagged commit needs correction, delete any partial GitHub release and the remote tag, correct the commit, and recreate the tag.
 
 Trusted publishing cannot publish a package's first registry version ([npm limitation](https://github.com/npm/cli/issues/8544)). Before pushing a new package's first release tag, publish an inspected one-off `0.0.0`, conventionally with `--tag bootstrap`, then configure the npm trusted publisher for `zeldrisho/pi-packages`, workflow `release.yml`, environment `publish`. The published version is what makes trust configuration possible; the `bootstrap` tag only labels the placeholder. Do not commit the `0.0.0` version. Do not push the first release tag before the bootstrap and trust configuration succeed: the workflow cannot publish the package or create its GitHub release until both are ready.
 
