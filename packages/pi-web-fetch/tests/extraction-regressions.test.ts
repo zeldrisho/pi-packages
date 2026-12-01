@@ -121,6 +121,36 @@ describe("extraction regressions", () => {
     expect((await extractHtmlToMarkdown(incomplete, url)).surfaceView).toBeUndefined();
   });
 
+  it("recognizes linked ARIA tabs without treating ambiguous or external targets as panels", async () => {
+    const url = new URL("https://example.com/charts");
+    const controls = `<div role="tablist"><a role="tab" href="#daily">Today</a><a role="tab" href="#weekly">This week</a></div>`;
+    const daily = `<section role="tabpanel" id="daily"><p>Daily chart content.</p></section>`;
+    const weekly = `<section role="tabpanel" id="weekly" hidden><p>Weekly chart content.</p></section>`;
+    const html = `<html><head></head><body><main>${controls}${daily}${weekly}</main></body></html>`;
+    const result = await extractHtmlToMarkdown(html, url, "weekly");
+
+    expect(result.surfaceView).toMatchObject({
+      selected: "weekly",
+      omitted: 1,
+      fragmentSelected: true,
+      markdown: "Weekly chart content.",
+    });
+
+    const ambiguous = [
+      html.replace(weekly, `${weekly}${weekly}`),
+      html.replace(controls, `${controls}${controls}`),
+      html.replace(weekly, `<div>${weekly}</div>`),
+      html.replace('href="#daily"', 'href="/other#daily"'),
+      html.replace("<head>", '<head><base href="https://other.example/">'),
+    ];
+
+    for (const markup of ambiguous) {
+      const fallback = await extractHtmlToMarkdown(markup, url, "weekly");
+      expect(fallback.surfaceView).toBeUndefined();
+      expect(fallback.markdown).toContain("Daily chart content");
+    }
+  });
+
   it("preserves HTML tables as GFM tables", async () => {
     const html = `<html><body><main><article><h1>Compatibility</h1><table><thead><tr><th>Runtime</th><th>Supported</th></tr></thead><tbody><tr><td>Node 24</td><td>Yes</td></tr><tr><td>Node 22</td><td>No</td></tr></tbody></table><p>${substantial}</p></article></main></body></html>`;
     const result = await extractHtmlToMarkdown(html, new URL("https://example.com/table"));
@@ -194,23 +224,59 @@ describe("extraction regressions", () => {
     }
   });
 
-  it("omits explicitly hidden elements in primary and fallback extraction", async () => {
-    const html = `<html><body><main><article><h1>Guide</h1><p>${substantial}</p><p hidden>HIDDEN_SENTINEL</p><p aria-hidden="true">ARIA_SENTINEL</p><p style="display:none">DISPLAY_SENTINEL</p></article></main></body></html>`;
+  it.each(["hidden", 'aria-hidden=" TRUE "', 'style="display: none"'])(
+    "omits a body marked %s, including its noscript fallback",
+    async (attribute) => {
+      const body = `<body ${attribute}><main><p>${substantial}</p></main><script>${"x".repeat(5000)}</script><noscript><p>${substantial}</p></noscript></body>`;
+      const url = new URL("https://example.com/hidden-body");
+
+      for (const html of [body, `<html>${body}</html>`]) {
+        expect(htmlToMarkdownFallback(html)).toBe("");
+        expect(await extractHtmlToMarkdown(html, url)).toMatchObject({ markdown: "" });
+      }
+    },
+  );
+
+  it("omits hidden elements but retains visible content in both extraction paths", async () => {
+    const html = `<html><body><main><article><h1>Guide</h1><p>${substantial}</p>
+      <p hidden>HiddenByAttribute</p><p aria-hidden="true">HiddenByAria</p>
+      <p style="display:none">HiddenByDisplay</p><p style="visibility: hidden !important">HiddenByVisibility</p>
+      <p aria-hidden="false">VisibleByAria</p><p style="display: block; visibility: visible">VisibleByStyle</p>
+      </article></main></body></html>`;
+
     const result = await extractHtmlToMarkdown(html, new URL("https://example.com/hidden"));
+
     const fallback = htmlToMarkdownFallback(html);
 
-    for (const sentinel of ["HIDDEN_SENTINEL", "ARIA_SENTINEL", "DISPLAY_SENTINEL"]) {
-      expect(result.markdown).not.toContain(sentinel);
-      expect(fallback).not.toContain(sentinel);
+    for (const output of [result.markdown, fallback]) {
+      expect(output).toContain("VisibleByAria");
+      expect(output).toContain("VisibleByStyle");
+      expect(output).not.toMatch(
+        /HiddenByAttribute|HiddenByAria|HiddenByDisplay|HiddenByVisibility/,
+      );
     }
   });
 
-  it("retains visible content with unrelated accessibility and style attributes", () => {
-    const html = `<main><p aria-hidden="false">VISIBLE_ARIA</p><p style="display: block; visibility: visible">VISIBLE_STYLE</p><p style="visibility: hidden !important">HIDDEN_STYLE</p></main>`;
-    const output = htmlToMarkdownFallback(html);
-    expect(output).toContain("VISIBLE_ARIA");
-    expect(output).toContain("VISIBLE_STYLE");
-    expect(output).not.toContain("HIDDEN_STYLE");
+  it("omits sparse interface text when a scripted main region is empty", async () => {
+    const html = `<html><head><title>Discussion</title></head><body>
+      <a href="#content">Skip to content</a><div>Menu</div>
+      <div style="display:none">false</div><div style="display:none">17761903736463837882</div>
+      <div role="main" id="content"><article></article><script>${"unused;".repeat(8000)}</script></div>
+      </body></html>`;
+
+    const url = new URL("https://example.com/discussion");
+    const result = await extractHtmlToMarkdown(html, url);
+
+    expect(result.markdown).toBe("");
+    expect(diagnoseExtraction(html, result.markdown).sparseExtraction).toBe(true);
+
+    const readable = await extractHtmlToMarkdown(
+      html.replace("<article></article>", "<article><p>Server status: online.</p></article>"),
+      url,
+    );
+
+    expect(readable.markdown).toContain("Server status: online.");
+    expect(readable.markdown).not.toMatch(/17761903736463837882|\bfalse\b/);
   });
 
   it("does not flag a content-rich app shell as sparse", async () => {
@@ -224,21 +290,6 @@ describe("extraction regressions", () => {
     expect(result.markdown).toContain("Application documentation");
     expect(diagnostics.sparseExtraction).toBe(false);
     expect(diagnostics.javascriptRequired).toBe(false);
-  });
-
-  it("recovers the authored no-JavaScript fallback of a script-only page", async () => {
-    const html = await readFile(
-      new URL("./fixtures/frontierharness-issue-127.html", import.meta.url),
-      "utf8",
-    );
-
-    const result = await extractHtmlToMarkdown(html, new URL("https://frontierharness.org/"));
-
-    expect(result.noscriptFallback).toBe(true);
-    expect(result.title).toContain("FrontierHarness Eval");
-    expect(result.markdown).toContain("open benchmark of AI coding agent harnesses");
-    expect(result.markdown).toContain("How the benchmark is scored");
-    expect(result.markdown).not.toContain("reconnecting");
   });
 
   it("keeps substantive article content when scripts make the extraction sparse", async () => {
@@ -263,7 +314,7 @@ describe("extraction regressions", () => {
   });
 
   it("ignores a short no-JavaScript notice on an empty page", async () => {
-    const html = `<html><body><main></main><script>${"x".repeat(5_000)}</script><noscript><p>Please enable JavaScript to view this site.</p></noscript></body></html>`;
+    const html = `<html><body><main></main><script>${"x".repeat(5000)}</script><noscript><p>Please enable JavaScript to view this site.</p></noscript></body></html>`;
 
     const result = await extractHtmlToMarkdown(html, new URL("https://example.com/empty"));
 
@@ -295,6 +346,7 @@ describe("extraction regressions", () => {
 
     expect(text).toContain("[Showing the page's no-JavaScript fallback");
     expect(text).toContain("open benchmark of AI coding agent harnesses");
+    expect(text).toContain("How the benchmark is scored");
     expect(text).not.toContain("reconnecting");
     expect(result.details.noscriptFallback).toBe(true);
     expect(result.details.extractionDiagnostics?.sparseExtraction).toBe(false);

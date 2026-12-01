@@ -35,7 +35,7 @@ pi --no-extensions --no-skills --no-prompt-templates --no-themes --no-context-fi
   -e ./packages/pi-opencode-free --list-models
 ```
 
-Then pass the selected identifier with `--model <model>`. If the model is unavailable, report that limitation instead of treating the smoke test as completed.
+Then pass the selected identifier with `--model <model>`. If the model is unavailable, report that limitation instead of marking the live check as passed.
 
 ## Exercise real behavior
 

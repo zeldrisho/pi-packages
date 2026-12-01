@@ -31,7 +31,7 @@ describe("web_fetch redirects", () => {
     const validated: string[] = [];
     const requested: ValidatedTarget[] = [];
 
-    const result = await fetchRemoteContent(`${origin}/redirect`, 0, 6_000, undefined, {
+    const result = await fetchRemoteContent(`${origin}/redirect`, 0, 6000, undefined, {
       validateUrl: async (value) => {
         const url = value instanceof URL ? value : new URL(value);
         validated.push(url.pathname);
@@ -83,7 +83,7 @@ describe("web_fetch redirects", () => {
   it("rejects a redirect to a blocked target before requesting it", async () => {
     const requested: string[] = [];
     await expect(
-      fetchRemoteContent(`${origin}/redirect-blocked`, 0, 6_000, undefined, {
+      fetchRemoteContent(`${origin}/redirect-blocked`, 0, 6000, undefined, {
         validateUrl: async (value) => {
           const url = value instanceof URL ? value : new URL(value);
 
@@ -103,7 +103,11 @@ describe("web_fetch redirects", () => {
     expect(requested).toEqual(["/redirect-blocked"]);
   });
 
-  it.each([302, 500])("closes a stalled discarded HTTP %i body", async (status) => {
+  it.each([
+    { status: 302, scenario: "missing Location" },
+    { status: 302, scenario: "invalid Location", location: "http://[" },
+    { status: 500, scenario: "server error" },
+  ])("closes a stalled discarded body ($scenario)", async ({ status, location }) => {
     let closed!: () => void;
 
     const disconnected = new Promise<void>((resolve) => {
@@ -111,6 +115,7 @@ describe("web_fetch redirects", () => {
     });
 
     const server = createServer((_request, response) => {
+      if (location) response.setHeader("Location", location);
       response.writeHead(status, { "content-type": "text/plain" });
       response.write("unfinished");
       response.once("close", closed);
@@ -123,7 +128,7 @@ describe("web_fetch redirects", () => {
 
     try {
       await expect(
-        fetchRemoteContent(`http://127.0.0.1:${port}/discard`, 0, 6_000, undefined, {
+        fetchRemoteContent(`http://127.0.0.1:${port}/discard`, 0, 6000, undefined, {
           validateUrl: async (value) => ({
             url: value instanceof URL ? value : new URL(value),
             address: "127.0.0.1",
@@ -133,13 +138,15 @@ describe("web_fetch redirects", () => {
       ).rejects.toThrow();
       await Promise.race([
         disconnected,
-        new Promise<never>((_resolve, reject) =>
-          setTimeout(() => reject(new Error("discarded body remained open")), 2_000).unref(),
-        ),
+        new Promise<never>((_resolve, reject) => {
+          setTimeout(() => reject(new Error("discarded body remained open")), 2000).unref();
+        }),
       ]);
     } finally {
       server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
     }
   });
 
@@ -187,13 +194,15 @@ describe("web_fetch redirects", () => {
     } finally {
       controller.abort();
       server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
     }
   });
 
   it("enforces redirect limits", async () => {
     await expect(
-      fetchRemoteContent(`${origin}/redirect-loop`, 0, 6_000, undefined, dependencies),
+      fetchRemoteContent(`${origin}/redirect-loop`, 0, 6000, undefined, dependencies),
     ).rejects.toThrow("too many redirects");
   });
 });

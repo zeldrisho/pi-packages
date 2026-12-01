@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-12-01
+
+### Fixed
+
+- Fetch only the selected panel for fragment-linked tabs, such as AppSales charts, without skipping the first entry or spilling into other panels. Ordinary anchors still reuse the cached full page.
+- Ignore explicitly hidden HTML, including hidden page bodies, and avoid returning sparse interface text as page content when a scripted main region is empty. Refetch older cached HTML so it does not retain the discarded text.
+- Update Defuddle to 0.19.13 to better preserve table captions, figure links, and Markdown list formatting.
+
+### Security
+
+- Create private cache temporary files exclusively so a write cannot overwrite or remove an existing temporary file.
+- Pick up Defuddle's fix for unsafe serialization of MathML title elements.
+
 ## [0.18.1] - 2026-11-23
 
 ### Fixed
@@ -392,7 +405,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add bounded public page fetching ([b979496](https://github.com/zeldrisho/pi-packages/commit/b979496b32de1cead172ba570307e4a4a7b3421d))
 
-[Unreleased]: https://github.com/zeldrisho/pi-packages/compare/pi-web-fetch-v0.18.1...HEAD
+[Unreleased]: https://github.com/zeldrisho/pi-packages/compare/pi-web-fetch-v0.18.2...HEAD
+[0.18.2]: https://github.com/zeldrisho/pi-packages/compare/pi-web-fetch-v0.18.1...pi-web-fetch-v0.18.2
 [0.18.1]: https://github.com/zeldrisho/pi-packages/compare/pi-web-fetch-v0.18.0...pi-web-fetch-v0.18.1
 [0.18.0]: https://github.com/zeldrisho/pi-packages/compare/pi-web-fetch-v0.17.1...pi-web-fetch-v0.18.0
 [0.17.1]: https://github.com/zeldrisho/pi-packages/compare/pi-web-fetch-v0.17.0...pi-web-fetch-v0.17.1

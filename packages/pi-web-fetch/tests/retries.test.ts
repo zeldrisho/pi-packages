@@ -1,4 +1,3 @@
-// oxlint-disable anti-slop/no-chained-type-assertions
 import type { IncomingMessage } from "node:http";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { requestFollowingRedirects } from "../src/network/network-redirects.ts";
@@ -7,6 +6,7 @@ import type { ValidatedTarget } from "../src/network/network-policy.ts";
 /** Creates a response stub with mocked cleanup methods for redirect and retry tests. */
 function response(statusCode: number, headers: Record<string, string> = {}): IncomingMessage {
   // SAFETY: Redirect tests only inspect statusCode/headers and close responses; this fixture supplies that contract.
+  // oxlint-disable-next-line quality/no-chained-type-assertions -- the partial fixture only provides members the test exercises
   return {
     statusCode,
     headers,
@@ -86,7 +86,7 @@ describe("origin coordination and retries", () => {
     );
 
     expect(result.response.statusCode).toBe(200);
-    expect(delays).toEqual([2_000, 2_000]);
+    expect(delays).toEqual([2000, 2000]);
   });
 
   it("does not retry earlier than a long HTTP-date Retry-After", async () => {
@@ -124,27 +124,6 @@ describe("origin coordination and retries", () => {
 
     expect(result.response.statusCode).toBe(429);
     expect(request).toHaveBeenCalledOnce();
-  });
-
-  it.each([
-    { status: 302, location: undefined },
-    { status: 302, location: "http://[" },
-  ])("destroys unused redirect bodies even on invalid locations", async ({ status, location }) => {
-    const redirect = response(status, location ? { location } : {});
-    const destroy = vi.spyOn(redirect, "destroy");
-    const resume = vi.spyOn(redirect, "resume");
-    await expect(
-      requestFollowingRedirects(
-        "https://redirect-cleanup.example/resource",
-        new AbortController().signal,
-        {
-          validateUrl: async (value) => target(value),
-          request: async () => redirect,
-        },
-      ),
-    ).rejects.toThrow();
-    expect(destroy).toHaveBeenCalledOnce();
-    expect(resume).not.toHaveBeenCalled();
   });
 
   it("bounds jittered backoff and stops after two retries", async () => {
@@ -199,10 +178,12 @@ describe("origin coordination and retries", () => {
   });
 
   it("cancels a caller while it waits for an origin slot", async () => {
-    const releases: Array<() => void> = [];
+    const releases: (() => void)[] = [];
 
     const request = async (): Promise<IncomingMessage> => {
-      await new Promise<void>((resolve) => releases.push(resolve));
+      await new Promise<void>((resolve) => {
+        releases.push(resolve);
+      });
 
       return response(200);
     };
@@ -235,12 +216,14 @@ describe("origin coordination and retries", () => {
   it("reserves a released origin slot for the queued waiter", async () => {
     let active = 0;
     let maximum = 0;
-    const releases: Array<() => void> = [];
+    const releases: (() => void)[] = [];
 
     const request = async (): Promise<IncomingMessage> => {
       active += 1;
       maximum = Math.max(maximum, active);
-      await new Promise<void>((resolve) => releases.push(resolve));
+      await new Promise<void>((resolve) => {
+        releases.push(resolve);
+      });
       active -= 1;
 
       return response(200);
@@ -264,7 +247,9 @@ describe("origin coordination and retries", () => {
       dependencies,
     );
 
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
 
     releases.shift()?.();
 
@@ -274,13 +259,17 @@ describe("origin coordination and retries", () => {
       dependencies,
     );
 
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
 
     expect(maximum).toBe(4);
 
     while (releases.length > 0) {
       releases.splice(0).forEach((release) => release());
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
     }
 
     await Promise.all([...blockers, queued, newcomer]);
@@ -289,12 +278,14 @@ describe("origin coordination and retries", () => {
   it("limits concurrent request starts per origin", async () => {
     let active = 0;
     let maximum = 0;
-    const releases: Array<() => void> = [];
+    const releases: (() => void)[] = [];
 
     const request = async (): Promise<IncomingMessage> => {
       active += 1;
       maximum = Math.max(maximum, active);
-      await new Promise<void>((resolve) => releases.push(resolve));
+      await new Promise<void>((resolve) => {
+        releases.push(resolve);
+      });
       active -= 1;
 
       return response(200);

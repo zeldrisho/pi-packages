@@ -1,11 +1,11 @@
 import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { ExpiringLruCache, stableKeyHash, type CachePersistence } from "../src/cache";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { canonicalKey, ExpiringLruCache, stableKeyHash, type CachePersistence } from "../src/cache";
 import type { CompleteDocument } from "../src/document/content.ts";
 
-const DAY_MS = 24 * 60 * 60 * 1_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const encoder = new TextEncoder();
 
@@ -48,37 +48,32 @@ describe("web_fetch disk cache", () => {
     await rm(directory, { recursive: true, force: true });
   });
 
-  it("reloads a private on-disk entry after restart within its TTL", async () => {
-    let now = 1_000;
-    const key = "https://example.com/a";
+  it("reloads a private on-disk entry after restart, then removes it at expiry", async () => {
+    let now = 1000;
+    const key = "https://example.com/a/b?c=1&d=2";
     const first = makeCache(directory, () => now);
     first.set(key, document(key, "alpha"), now + DAY_MS);
 
-    const fileStat = await stat(join(directory, stableKeyHash(key)));
+    const filename = stableKeyHash(key);
+    expect(filename).toMatch(/^[a-f0-9]{64}$/u);
+    expect(filename).not.toBe(stableKeyHash("https://example.com/a/b?c=1&d=3"));
+    const fileStat = await stat(join(directory, filename));
     expect(fileStat.isFile()).toBe(true);
     expect(fileStat.mode & 0o777).toBe(0o600);
     expect((await stat(directory)).mode & 0o777).toBe(0o700);
 
-    now = 2_000;
+    now = 2000;
     const second = makeCache(directory, () => now);
     expect(second.get(key)).toMatchObject({ markdown: "alpha", url: key });
-  });
 
-  it("treats an expired on-disk entry as a miss and removes its file", async () => {
-    let now = 1_000;
-    const first = makeCache(directory, () => now);
-    first.set("https://example.com/exp", document("https://example.com/exp", "x"), now + 1_000);
-
-    now = 5_000;
-    const second = makeCache(directory, () => now);
-    expect(second.get("https://example.com/exp")).toBeUndefined();
-
-    const files = await readdir(directory);
-    expect(files).not.toContain(stableKeyHash("https://example.com/exp"));
+    now = 1000 + DAY_MS;
+    const expired = makeCache(directory, () => now);
+    expect(expired.get(key)).toBeUndefined();
+    expect(await readdir(directory)).toEqual([]);
   });
 
   it("deletes backing files when entries are evicted by the count limit", async () => {
-    let now = 0;
+    const now = 0;
     const cache = makeCache(directory, () => now);
 
     for (const key of ["a", "b", "c", "d"]) {
@@ -113,18 +108,52 @@ describe("web_fetch disk cache", () => {
     expect(await readdir(directory)).toEqual([]);
   });
 
+  it("refetches fresh persisted HTML from before the extraction cleanup but retains raw text", async () => {
+    vi.stubEnv("XDG_CACHE_HOME", directory);
+
+    try {
+      const now = Date.now();
+      const cache = makeCache(join(directory, "pi-web-fetch"));
+      const htmlUrl = "https://example.com/discussion";
+      const rawUrl = "https://example.com/readme.txt";
+      cache.set(
+        canonicalKey({ url: htmlUrl }),
+        {
+          ...document(htmlUrl, "stale interface flags"),
+          contentType: "text/html",
+          extractor: "defuddle",
+          cachedAt: now,
+          markdownPolicyVersion: 2,
+          validators: { etag: '"unchanged"' },
+        },
+        now + DAY_MS,
+      );
+      cache.set(canonicalKey({ url: rawUrl }), document(rawUrl, "cached raw text"), now + DAY_MS);
+
+      const { executeWebFetch } = await import("../src/service.ts");
+
+      const dependencies = {
+        validateUrl: async (value: string | URL) => {
+          throw new Error(`unexpected request for ${value}`);
+        },
+      };
+
+      await expect(
+        executeWebFetch({ url: htmlUrl }, undefined, undefined, dependencies),
+      ).rejects.toThrow(`unexpected request for ${htmlUrl}`);
+      const raw = await executeWebFetch({ url: rawUrl }, undefined, undefined, dependencies);
+      expect(raw.details.cacheStatus).toBe("hit");
+      expect(raw.content[0].text).toContain("cached raw text");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("rejects individually oversized entries and stores nothing", () => {
     const cache = makeCache(directory);
     expect(cache.set("big", document("big", "y".repeat(2_000_000)), Date.now() + DAY_MS)).toBe(
       false,
     );
     expect(cache.get("big")).toBeUndefined();
-  });
-
-  it("hashes distinct keys into distinct filesystem-safe names", () => {
-    const key = "https://example.com/a/b?c=1&d=2";
-    const filename = stableKeyHash(key);
-    expect(filename).toMatch(/^[a-f0-9]{64}$/u);
-    expect(filename).not.toBe(stableKeyHash(`${key}3`));
   });
 });

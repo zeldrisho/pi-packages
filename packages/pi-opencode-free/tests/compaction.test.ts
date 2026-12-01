@@ -134,7 +134,7 @@ function createHarness(options: {
   const event: CompactionEvent = {
     preparation: {
       firstKeptEntryId: "entry-kept",
-      messagesToSummarize: options.messageList ?? messages(60, 2_000),
+      messagesToSummarize: options.messageList ?? messages(60, 2000),
       turnPrefixMessages: options.turnPrefixList ?? [],
       settings: { reserveTokens: options.reserveTokens ?? 16_384 },
       tokensBefore: 300_000,
@@ -247,7 +247,7 @@ describe("segmented compaction", () => {
 
     expect(result?.compaction?.summary).toContain("## Goal");
     expect(firstPrompt).toContain("[truncated to fit the summary budget]");
-    expect(Math.ceil(firstPrompt.length / 4)).toBeLessThanOrEqual(6_000);
+    expect(Math.ceil(firstPrompt.length / 4)).toBeLessThanOrEqual(6000);
   });
 
   it("trims digests that still exceed the budget before the final checkpoint", async () => {
@@ -262,7 +262,7 @@ describe("segmented compaction", () => {
 
     expect(result?.compaction?.summary).toContain("## Goal");
     expect(finalPrompt).toContain("[truncated to fit the summary budget]");
-    expect(Math.ceil(finalPrompt.length / 4)).toBeLessThanOrEqual(6_000);
+    expect(Math.ceil(finalPrompt.length / 4)).toBeLessThanOrEqual(6000);
   });
 
   it("keeps merge inputs when a merge stops at the token cap", async () => {
@@ -311,53 +311,36 @@ describe("segmented compaction", () => {
     });
   });
 
-  it("records written and edited files as modified and carries earlier lists", async () => {
+  it("carries valid prior file lists into compaction details and summary", async () => {
     const harness = createHarness({
       contextWindow: 40_000,
       branchEntries: [
+        { type: "message" },
         { type: "compaction", details: { readFiles: ["old.ts"], modifiedFiles: ["old-mod.ts"] } },
+        { type: "compaction", details: "not-an-object" },
+        { type: "compaction", details: { readFiles: [1, 2], modifiedFiles: [] } },
       ],
     });
 
     const result = await harness.handler(harness.event, harness.context);
     const summary = result?.compaction?.summary ?? "";
 
-    const readBlock = summary.slice(
-      summary.indexOf("<read-files>"),
-      summary.indexOf("</read-files>"),
-    );
-
-    const modifiedBlock = summary.slice(
-      summary.indexOf("<modified-files>"),
-      summary.indexOf("</modified-files>"),
-    );
-
-    expect(readBlock).toContain("src/read-only.ts");
-    expect(readBlock).toContain("old.ts");
-    expect(readBlock).not.toContain("src/edited.ts");
-    expect(modifiedBlock).toContain("src/edited.ts");
-    expect(modifiedBlock).toContain("src/written.ts");
-    expect(modifiedBlock).toContain("old-mod.ts");
-  });
-
-  it("ignores malformed file lists on earlier compaction entries", async () => {
-    const harness = createHarness({
-      contextWindow: 40_000,
-      branchEntries: [{ type: "compaction", details: { readFiles: [1, 2] } }],
-    });
-
-    const result = await harness.handler(harness.event, harness.context);
-
     expect(result?.compaction?.details).toEqual({
-      readFiles: ["src/read-only.ts"],
-      modifiedFiles: ["src/edited.ts", "src/written.ts"],
+      readFiles: ["old.ts", "src/read-only.ts"],
+      modifiedFiles: ["old-mod.ts", "src/edited.ts", "src/written.ts"],
     });
+    const readFiles = /<read-files>([\s\S]*?)<\/read-files>/.exec(summary)?.[1];
+    expect(readFiles).toMatch(/old\.ts[\s\S]*src\/read-only\.ts/);
+    expect(readFiles).not.toContain("src/edited.ts");
+    expect(summary).toMatch(
+      /<modified-files>[\s\S]*old-mod\.ts[\s\S]*src\/edited\.ts[\s\S]*src\/written\.ts[\s\S]*<\/modified-files>/,
+    );
   });
 
   it("does not use a partial digest when a single message cannot be split", async () => {
     const harness = createHarness({
-      contextWindow: 6_000,
-      messageList: messages(1, 2_000),
+      contextWindow: 6000,
+      messageList: messages(1, 2000),
       respond: (call) =>
         isCheckpointRequest(call)
           ? response(CHECKPOINT, "stop")
@@ -381,24 +364,6 @@ describe("segmented compaction", () => {
     expect(result?.compaction?.details).toEqual({ readFiles: [], modifiedFiles: [] });
   });
 
-  it("ignores details that are not file lists", async () => {
-    const harness = createHarness({
-      contextWindow: 40_000,
-      branchEntries: [
-        { type: "message" },
-        { type: "compaction", details: "not-an-object" },
-        { type: "compaction", details: { readFiles: ["kept.ts"] } },
-      ],
-    });
-
-    const result = await harness.handler(harness.event, harness.context);
-
-    expect(result?.compaction?.details).toEqual({
-      readFiles: ["kept.ts", "src/read-only.ts"],
-      modifiedFiles: ["src/edited.ts", "src/written.ts"],
-    });
-  });
-
   it("accumulates reasoning tokens reported by the provider", async () => {
     const harness = createHarness({
       contextWindow: 40_000,
@@ -417,7 +382,7 @@ describe("segmented compaction", () => {
   it("merges digests before the final checkpoint", async () => {
     const harness = createHarness({
       contextWindow: 90_000,
-      messageList: messages(160, 2_000),
+      messageList: messages(160, 2000),
       respond: (call) => {
         if (isCheckpointRequest(call)) return response(CHECKPOINT, "stop");
 
@@ -435,8 +400,8 @@ describe("segmented compaction", () => {
 
   it("cancels when a checkpoint still stops at the cap after retrying", async () => {
     const harness = createHarness({
-      contextWindow: 6_000,
-      messageList: messages(1, 2_000),
+      contextWindow: 6000,
+      messageList: messages(1, 2000),
       respond: (call) =>
         isCheckpointRequest(call) ? response("PARTIAL", "length") : response("DIGEST", "stop"),
     });
@@ -453,7 +418,7 @@ describe("segmented compaction", () => {
 
     const harness = createHarness({
       contextWindow: 200_000,
-      messageList: messages(900, 2_100),
+      messageList: messages(900, 2100),
       respond: (call) => {
         if (!isCheckpointRequest(call)) return response("DIGEST", "stop");
         checkpoints += 1;
@@ -577,7 +542,7 @@ describe("segmented compaction", () => {
   });
 
   it("still compacts when the model advertises a small output limit", async () => {
-    const harness = createHarness({ contextWindow: 40_000, maxTokens: 3_000 });
+    const harness = createHarness({ contextWindow: 40_000, maxTokens: 3000 });
 
     const result = await harness.handler(harness.event, harness.context);
 
@@ -587,7 +552,7 @@ describe("segmented compaction", () => {
 
   it("scales the segment budget with the model window", async () => {
     const segmentCount = async (contextWindow: number): Promise<number> => {
-      const harness = createHarness({ contextWindow, messageList: messages(120, 2_000) });
+      const harness = createHarness({ contextWindow, messageList: messages(120, 2000) });
 
       await harness.handler(harness.event, harness.context);
 
@@ -611,32 +576,6 @@ describe("segmented compaction", () => {
     expect(final?.prompt).toContain("<previous-summary>");
     expect(final?.prompt).toContain("PRESERVE all existing information");
     expect(result?.compaction?.summary).toContain("## Goal");
-  });
-
-  it("registers the handler on the extension API", () => {
-    const registered: string[] = [];
-
-    const proxy = new Proxy(
-      {},
-      {
-        get(_target, property) {
-          if (property === "on") {
-            return (name: string): (() => void) => {
-              registered.push(name);
-
-              return () => {};
-            };
-          }
-
-          return undefined;
-        },
-      },
-    );
-
-    // SAFETY: the proxy supplies the ExtensionAPI member this registration reads.
-    registerChunkedCompaction(proxy as ExtensionAPI, PROVIDER_ID);
-
-    expect(registered).toEqual(["session_before_compact"]);
   });
 
   it("adapts Pi's extension context without a thinking level or model switch", async () => {
@@ -723,7 +662,7 @@ describe("segmented compaction", () => {
     // SAFETY: the proxy supplies the ExtensionContext members the adapter reads.
     const result = await registered?.(harness.event, context as ExtensionContext);
 
-    expect(result?.compaction).toBeDefined();
+    expect(result?.compaction?.summary).toContain(CHECKPOINT);
     expect(requests.length).toBeGreaterThan(0);
 
     for (const request of requests) {

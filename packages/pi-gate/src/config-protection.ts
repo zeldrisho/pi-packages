@@ -2,10 +2,9 @@ import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { CONFIG_NAMES } from "./config.ts";
 
 export const CONFIG_CHANGE_REASON = "pi-gate: gate config change requires approval";
-
-const CONFIG_NAMES = ["gate.json", "pi-gate.json"] as const;
 
 /** Returns the configured agent directory, defaulting to ~/.pi/agent. */
 function configDirectory(): string {
@@ -119,13 +118,13 @@ function commandContainsPath(command: string, path: string): boolean {
  */
 export function bashTouchesConfig(command: string): boolean {
   const paths = protectedConfigPaths();
-  const pathForms = CONFIG_NAMES.flatMap((name, index) => configPathForms(name, paths[index]!));
+  const pathForms = CONFIG_NAMES.flatMap((name, index) => configPathForms(name, paths[index]));
 
   if (pathForms.some((path) => commandContainsPath(command, path))) return true;
 
   // Relative filenames are guarded only when the command also names the config directory.
   return CONFIG_NAMES.some((name, index) => {
-    const refersToDirectory = configDirectoryForms(paths[index]!).some((directory) =>
+    const refersToDirectory = configDirectoryForms(paths[index]).some((directory) =>
       commandContainsPath(command, directory),
     );
 

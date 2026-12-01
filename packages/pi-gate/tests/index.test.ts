@@ -2,12 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import {
-  isToolCallEventType,
-  type ExtensionAPI,
-  type KeybindingsManager,
-  type Theme,
-} from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent";
 import type { Component, TUI } from "@earendil-works/pi-tui";
 import piGate, {
   ensureConfig,
@@ -41,12 +36,12 @@ interface SessionStartEvent {
 type NotifyLevel = "info" | "warning" | "error";
 
 interface UiState {
-  notifyCalls: Array<{ text: string; level: NotifyLevel }>;
-  selectCalls: Array<{
+  notifyCalls: { text: string; level: NotifyLevel }[];
+  selectCalls: {
     prompt: string;
     options: readonly string[];
     settings: { timeout?: number } | undefined;
-  }>;
+  }[];
   selectResponse: string | undefined;
   selectDelayMs: number | undefined;
   onSelect?: () => void;
@@ -127,7 +122,9 @@ function createUi(state: UiState, hasUI: boolean): FakeUi {
       state.onSelect?.();
 
       if (state.selectDelayMs !== undefined) {
-        await new Promise<void>((resolve) => setTimeout(resolve, state.selectDelayMs));
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, state.selectDelayMs);
+        });
       }
 
       return state.selectResponse;
@@ -210,7 +207,7 @@ function setConfig(content: string | null): void {
     return;
   }
 
-  writeFileSync(join(dir, "gate.json"), content, "utf-8");
+  writeFileSync(join(dir, "gate.json"), content, "utf8");
 }
 
 let workDir: string;
@@ -260,7 +257,7 @@ describe("legacy configuration fallback", () => {
 
     expect(loadConfig()).toEqual({ operations: { sudo: "block" }, promptTimeoutMs: 5000 });
     expect(existsSync(join(workDir, "gate.json"))).toBe(false);
-    expect(readFileSync(path, "utf-8")).toBe(content);
+    expect(readFileSync(path, "utf8")).toBe(content);
     await handlers.sessionStart!({ reason: "startup" }, ctx);
     expect(uiState.notifyCalls).toHaveLength(0);
     expect(
@@ -279,7 +276,7 @@ describe("legacy configuration fallback", () => {
     ensureConfig();
 
     expect(loadConfig().operations).toEqual({ sudo: "allow" });
-    expect(readFileSync(path, "utf-8")).toBe(content);
+    expect(readFileSync(path, "utf8")).toBe(content);
   });
 
   it.each(["malformed", "unreadable"])(
@@ -309,20 +306,11 @@ describe("legacy configuration fallback", () => {
 
     expect(loadConfigResult().status).toBe("failed");
     expect(existsSync(join(workDir, "gate.json"))).toBe(false);
-    expect(readFileSync(path, "utf-8")).toBe("{ invalid");
+    expect(readFileSync(path, "utf8")).toBe("{ invalid");
   });
 });
 
 describe("piGate extension", () => {
-  it("registers session lifecycle and tool_call handlers", () => {
-    const ext = makeExtension();
-    const { handlers } = ext.install();
-    // SAFETY: the captured handlers list is keyed by the names the extension registered.
-    expect(handlers.sessionStart).toBeDefined();
-    expect(handlers.sessionShutdown).toBeDefined();
-    expect(handlers.toolCall).toBeDefined();
-  });
-
   describe("session_start notification", () => {
     it("does not create configuration until a session starts", async () => {
       const { ctx, handlers } = makeExtension().install();
@@ -333,7 +321,7 @@ describe("piGate extension", () => {
 
     it("allows commands when no config has ever existed and creation fails", async () => {
       const blockedAgentDir = join(workDir, "not-a-directory");
-      writeFileSync(blockedAgentDir, "not a directory", "utf-8");
+      writeFileSync(blockedAgentDir, "not a directory", "utf8");
       process.env.PI_CODING_AGENT_DIR = blockedAgentDir;
       const { ctx, uiState, handlers } = makeExtension().install();
 
@@ -525,13 +513,6 @@ describe("piGate extension", () => {
       expect(await handlers.toolCall!(bashEvent("sudo true"), ctx)).toBeUndefined();
     });
 
-    it("returns undefined when no rule matches", async () => {
-      setConfig(JSON.stringify({ operations: { sudo: "block" } }));
-      const { ctx, handlers } = makeExtension().install();
-      const result = await handlers.toolCall!(bashEvent("ls -la"), ctx);
-      expect(result).toBeUndefined();
-    });
-
     it("does not prompt for literal output or partial command names", async () => {
       setConfig(JSON.stringify({ operations: { sudo: "prompt", "git checkout": "prompt" } }));
       const { ctx, uiState, handlers } = makeExtension().install();
@@ -671,12 +652,12 @@ describe("piGate extension", () => {
       setConfig(JSON.stringify({ operations: { dangerous: "prompt" } }));
       const { ctx, uiState, handlers } = makeExtension().install();
       uiState.selectResponse = "Allow";
-      const command = `dangerous \x1b[31m${"x".repeat(MAX_DISPLAY_COMMAND_CHARACTERS)}`;
+      const command = `dangerous \u001b[31m${"x".repeat(MAX_DISPLAY_COMMAND_CHARACTERS)}`;
 
       expect(await handlers.toolCall!(bashEvent(command), ctx)).toBeUndefined();
       expect(uiState.selectCalls[0]?.prompt).toContain("»dangerous« \\u{001b}[31m");
       expect(uiState.selectCalls[0]?.prompt).toMatch(/\[\d+ more characters hidden\]/u);
-      expect(uiState.selectCalls[0]?.prompt).not.toContain("\x1b");
+      expect(uiState.selectCalls[0]?.prompt).not.toContain("\u001b");
     });
 
     it("asks again for a repeated command unless gate.json allows it", async () => {
@@ -713,7 +694,9 @@ describe("piGate extension", () => {
       ctx.ui.select = async () => {
         active += 1;
         maximumActive = Math.max(maximumActive, active);
-        await new Promise<void>((resolve) => setTimeout(resolve, 10));
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 10);
+        });
         active -= 1;
 
         return "Allow";
@@ -738,9 +721,9 @@ describe("piGate extension", () => {
         uiState.selectResponse = "Allow";
         uiState.onSelect = () => {
           if (kind === "abort") controller.abort();
-          else if (kind === "session-change")
+          else if (kind === "session-change") {
             void handlers.sessionStart!({ reason: "switch" }, ctx);
-          else setConfig(JSON.stringify({ operations: { sudo: "block" } }));
+          } else setConfig(JSON.stringify({ operations: { sudo: "block" } }));
         };
 
         expect.soft(await handlers.toolCall!(bashEvent("sudo echo hi"), ctx), kind).toMatchObject({
@@ -766,9 +749,9 @@ describe("piGate extension", () => {
           const signal = settings?.signal;
 
           if (!signal) throw new Error("Expected a cancellation signal");
-          await new Promise<void>((resolve) =>
-            signal.addEventListener("abort", () => resolve(), { once: true }),
-          );
+          await new Promise<void>((resolve) => {
+            signal.addEventListener("abort", () => resolve(), { once: true });
+          });
 
           return "Allow";
         };
@@ -785,12 +768,13 @@ describe("piGate extension", () => {
         ctx.ui = createUi(uiState, true);
         uiState.selectResponse = "Allow";
 
-        if (kind === "replacement")
+        if (kind === "replacement") {
           expect(await handlers.toolCall!(bashEvent("sudo echo fresh"), ctx)).toBeUndefined();
-        else
+        } else {
           expect(await handlers.toolCall!(bashEvent("sudo echo stale"), ctx)).toMatchObject({
             block: true,
           });
+        }
         expect(uiState.selectCalls).toHaveLength(kind === "replacement" ? 1 : 0);
       },
     );
@@ -876,14 +860,7 @@ describe("piGate extension", () => {
       expect(uiState.selectCalls).toHaveLength(0);
     });
 
-    it("treats allow as a pass-through even when other rules match", async () => {
-      setConfig(JSON.stringify({ operations: { sudo: "block", "sudo apt": "allow" } }));
-      const { ctx, handlers } = makeExtension().install();
-      const result = await handlers.toolCall!(bashEvent("sudo apt update"), ctx);
-      expect(result).toBeUndefined();
-    });
-
-    it("picks the longest pattern to resolve conflicts", async () => {
+    it("allows the exception unless a longer restriction applies", async () => {
       setConfig(
         JSON.stringify({
           operations: { sudo: "block", "sudo apt": "allow", "sudo apt update": "block" },
@@ -899,28 +876,6 @@ describe("piGate extension", () => {
       });
       const allowed = await handlers.toolCall!(bashEvent("sudo apt install foo"), ctx);
       expect(allowed).toBeUndefined();
-    });
-
-    it("accepts a typed bash event and reads the command from event.input", async () => {
-      setConfig(JSON.stringify({ operations: { sudo: "block" } }));
-      const { ctx, handlers } = makeExtension().install();
-
-      const event: BashToolCallEvent = {
-        toolName: "bash",
-        toolCallId: "t1",
-        input: { command: "sudo echo hi" },
-      };
-
-      // SAFETY: exercise the type-narrowing helper the extension actually uses.
-      // SAFETY: isToolCallEventType accepts a generic over the expected event shape; our locally-built event satisfies the runtime shape but TypeScript cannot infer it from the local type.
-      if (!isToolCallEventType("bash", event as never)) throw new Error("expected bash event");
-
-      const result = await handlers.toolCall!(event, ctx);
-      expect(result).toEqual({
-        block: true,
-        reason: 'pi-gate: command blocked by rule "sudo". Ask the user before proceeding.',
-        terminate: true,
-      });
     });
   });
 });

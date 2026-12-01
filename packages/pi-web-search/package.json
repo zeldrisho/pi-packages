@@ -1,6 +1,6 @@
 {
   "name": "@zeldrisho/pi-web-search",
-  "version": "0.15.2",
+  "version": "0.15.3",
   "description": "Pi extension for bounded Brave web search with generated-answer fallback",
   "keywords": [
     "brave-search",
@@ -28,9 +28,6 @@
   "type": "module",
   "publishConfig": {
     "access": "public"
-  },
-  "scripts": {
-    "test": "vp test"
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "catalog:",

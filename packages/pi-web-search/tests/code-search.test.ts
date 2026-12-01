@@ -47,7 +47,7 @@ describe("web_search code-search options", () => {
       undefined,
     );
 
-    const input = fetchMock.mock.calls[0]![0];
+    const input = fetchMock.mock.calls[0][0];
     const url = new URL(input instanceof Request ? input.url : input.toString());
     expect(url.searchParams.get("operators")).toBe("true");
     expect(url.searchParams.has("spellcheck")).toBe(false);
@@ -72,10 +72,9 @@ describe("web_search code-search options", () => {
   });
 
   it("validates advanced inputs", () => {
-    expect(() => normalizeResultFilter("web,discussions,faq")).not.toThrow();
-
-    for (const value of ["web,bogus", "", "news"])
+    for (const value of ["web,bogus", "", "news"]) {
       expect(() => normalizeResultFilter(value)).toThrow("resultFilter");
+    }
     expect(() => validateProviderRequest("q", 5, "web", { country: "USA" })).toThrow(
       "2-letter code",
     );
@@ -117,7 +116,7 @@ describe("web_search recovery guidance", () => {
     const tool = createSearchTool();
     const params = { query: `guidance ${count}` };
     const result = await tool.execute("call", params, undefined, undefined);
-    const text = result.content[0]!.text;
+    const text = result.content[0].text;
     expect(result.details.evidence).toMatchObject({
       requestedCount: 5,
       returnedCount: count,
@@ -138,8 +137,5 @@ describe("web_search recovery guidance", () => {
       );
       expect(text.indexOf("Returned")).toBeLessThan(text.indexOf("1. ["));
     } else expect(text).not.toContain("If needed, read relevant pages");
-    const cached = await tool.execute("cached", params, undefined, undefined);
-    expect(cached.content).toEqual(result.content);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

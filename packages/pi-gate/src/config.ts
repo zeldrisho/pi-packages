@@ -16,9 +16,8 @@ export interface ConfigLoadResult {
   status: ConfigLoadStatus;
 }
 
-const CONFIG_FILE_NAME = "gate.json";
-
-const LEGACY_CONFIG_FILE_NAME = "pi-gate.json";
+/** Current and legacy filenames in lookup order; both are protected. */
+export const CONFIG_NAMES = ["gate.json", "pi-gate.json"] as const;
 
 export const CONFIG_SCHEMA_URL =
   "https://raw.githubusercontent.com/zeldrisho/pi-packages/main/packages/pi-gate/config.schema.json";
@@ -27,9 +26,9 @@ const ACTIONS: readonly Action[] = ["prompt", "block", "allow"] as const;
 
 export const DEFAULT_PROMPT_TIMEOUT_MS = 30_000;
 
-export const MAX_RULE_COUNT = 1_000;
+export const MAX_RULE_COUNT = 1000;
 
-export const MAX_RULE_PATTERN_LENGTH = 1_024;
+export const MAX_RULE_PATTERN_LENGTH = 1024;
 
 export const MAX_PROMPT_TIMEOUT_MS = 86_400_000;
 
@@ -61,11 +60,13 @@ function agentDir(): string {
  * @returns The selected configuration path, or gate.json for first-run creation
  */
 export function configPath(): string {
-  const path = join(agentDir(), CONFIG_FILE_NAME);
+  const [current, legacy] = CONFIG_NAMES;
+  const directory = agentDir();
+  const path = join(directory, current);
 
   if (existsSync(path)) return path;
 
-  const legacyPath = join(agentDir(), LEGACY_CONFIG_FILE_NAME);
+  const legacyPath = join(directory, legacy);
 
   return existsSync(legacyPath) ? legacyPath : path;
 }
@@ -76,7 +77,6 @@ export function configPath(): string {
  * @param value - The value to check
  * @returns `true` if the value is one of "prompt", "block", or "allow"
  */
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- type-guard helper intentionally narrows untrusted JSON values at the parse boundary
 function isAction(value: unknown): value is Action {
   return (
     typeof value === "string" &&
@@ -93,7 +93,7 @@ function isAction(value: unknown): value is Action {
  * @param value - The value to check
  * @returns `true` if the value is a non-null object and not an array
  */
-// oxlint-disable-next-line anti-slop/no-unknown-parameters, anti-slop/no-unsafe-dictionary-type -- type-guard helper intentionally narrows untrusted JSON values at the parse boundary
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- narrow untrusted JSON at the parse boundary
 function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -124,7 +124,6 @@ export function parseConfig(content: string): GateConfig {
   const configuredTimeout = parsed["promptTimeoutMs"];
 
   const promptTimeoutMs =
-    // oxlint-disable-next-line anti-slop/no-runtime-typeof -- validate the optional numeric field at the untrusted JSON boundary before applying range checks
     typeof configuredTimeout === "number" &&
     Number.isInteger(configuredTimeout) &&
     configuredTimeout > 0 &&
@@ -167,7 +166,7 @@ export function loadConfigResult(): ConfigLoadResult {
   let content: string;
 
   try {
-    content = readFileSync(path, "utf-8");
+    content = readFileSync(path, "utf8");
   } catch {
     return { config: emptyConfig, status: "failed" };
   }
@@ -208,7 +207,7 @@ export function ensureConfig(): void {
   const content = JSON.stringify({ $schema: CONFIG_SCHEMA_URL, ...DEFAULT_CONFIG }, null, 2) + "\n";
 
   try {
-    writeFileSync(path, content, { encoding: "utf-8", flag: "wx", mode: 0o600 });
+    writeFileSync(path, content, { encoding: "utf8", flag: "wx", mode: 0o600 });
   } catch {
     // Best-effort: another process may have created it, or the warning banner
     // will surface that no configuration is active.

@@ -1,4 +1,4 @@
-# @zeldrisho/pi-web-fetch
+# pi-web-fetch
 
 Fetch bounded content from public HTTP(S) pages and source files with Pi. No API key is required.
 
@@ -17,13 +17,13 @@ Use `pi config` to enable or disable the extension, and `pi list` to see configu
 
 The `web_fetch` tool accepts public HTTP and HTTPS URLs and supports HTML, Markdown, plain text, JSON, and XML. HTML is converted to Markdown; images are omitted. Minified JavaScript, JSON, and YAML are returned as indented code blocks so long single-line payloads stay readable. URLs with credentials, local or private network targets, unsafe redirects, downloads over 5 MiB, and unsupported content types are rejected.
 
-| Parameter | Description                                                                                                                                                                                 |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `url`     | Required page URL. URL fragments can start output at a matching heading or anchor.                                                                                                          |
-| `query`   | Optional; selects matching sections from a long page. Sections remain in source order.                                                                                                      |
-| `offset`  | Optional character offset for continuing through extracted content. With a query and a fragment, offsets apply to the focused view; otherwise an offset takes precedence over the fragment. |
+| Parameter | Description                                                                                                                                                                            |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `url`     | Required page URL. A fragment can select a supported tab or start output at a matching heading or anchor.                                                                              |
+| `query`   | Optional; selects matching sections from a long page. Sections remain in source order.                                                                                                 |
+| `offset`  | Optional character offset for continuing through extracted content. Offsets apply to the selected tab or focused view, if any. Otherwise an offset takes precedence over the fragment. |
 
-When a documentation page exposes a supported tab selector and the URL explicitly selects one (for example, `?tab=cli`), output shows that tab and shared content, with a notice that other tabs were omitted. Remove the parameter to see the full extracted page. Continuation offsets apply to the selected view.
+When a page exposes a supported tab selector, a query parameter such as `?tab=cli` can show the selected tab and shared content. A fragment such as `#charts-week` can select just its panel when the page links to it from an unambiguous tab group. The output notes that other tabs were omitted. Remove the tab parameter or fragment to see the full extracted page. Continuation offsets apply to the selected view.
 
 Output is bounded to 6,000 characters by default. For long pages, use the returned `nextOffset` with the same URL and query to continue. Queries use approximate word matching and relevance selection; dotted identifiers in longer queries, and standalone dotted or hyphenated identifiers and flags, are matched literally. Focus can omit relevant content, so omit the query when completeness matters. Pi's preview is collapsed by default; press `Ctrl+O` to expand it.
 

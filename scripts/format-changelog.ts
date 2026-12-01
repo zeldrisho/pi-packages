@@ -1,7 +1,6 @@
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
 
 /**
  * Keep a Changelog 2.0.0 normalizer.
@@ -63,7 +62,7 @@ interface ChangeEntry {
   version: string;
   date: string | null;
   preamble: string[];
-  sections: Array<{ title: string; lines: string[] }>;
+  sections: { title: string; lines: string[] }[];
 }
 
 function normalizeSectionTitle(title: string): string {
@@ -97,7 +96,7 @@ function parseHeading(line: string) {
 function parseEntry(segment: string[]): ChangeEntry {
   const heading = parseHeading(segment[0] ?? "## [Unreleased]");
   const preamble: string[] = [];
-  const sections: Array<{ title: string; lines: string[] }> = [];
+  const sections: { title: string; lines: string[] }[] = [];
   let current: { title: string; lines: string[] } | null = null;
 
   for (const line of segment.slice(1)) {
@@ -118,8 +117,7 @@ function parseEntry(segment: string[]): ChangeEntry {
   for (const section of sections) {
     while (section.lines.length > 0 && section.lines[0].trim() === "") section.lines.shift();
 
-    while (section.lines.length > 0 && section.lines[section.lines.length - 1].trim() === "")
-      section.lines.pop();
+    while (section.lines.at(-1)?.trim() === "") section.lines.pop();
   }
 
   return { version: heading.version, date: heading.date, preamble, sections };
@@ -246,8 +244,8 @@ export function formatChangelog(
   const unreleasedBlock = renderEntry({
     version: "Unreleased",
     date: null,
-    preamble: unreleasedHasContent ? unreleased!.preamble : [],
-    sections: unreleasedHasContent ? unreleased!.sections : [],
+    preamble: unreleasedHasContent ? unreleased.preamble : [],
+    sections: unreleasedHasContent ? unreleased.sections : [],
   });
 
   const blocks = [unreleasedBlock, ...versions.map(renderEntry)];
@@ -278,9 +276,11 @@ async function main(): Promise<void> {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((error) => {
+if (process.argv[1] === import.meta.filename) {
+  try {
+    await main();
+  } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exit(1);
-  });
+  }
 }

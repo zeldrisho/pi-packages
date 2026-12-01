@@ -5,23 +5,21 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "format:changelog": "node scripts/format-changelog.ts",
-    "compatibility:capture": "node scripts/compatibility.ts capture",
-    "compatibility:compare": "node scripts/compatibility.ts compare",
-    "compatibility:evidence": "node scripts/request-capture.ts evidence",
-    "sync:web-modules": "node scripts/sync-web-modules.ts sync --from pi-web-fetch",
-    "build:anubis-worker": "vp exec tsc --ignoreConfig packages/pi-web-fetch/src/challenges/anubis-worker.ts packages/pi-web-fetch/src/challenges/anubis-solver.ts --target ES2022 --module NodeNext --moduleResolution NodeNext --outDir packages/pi-web-fetch/workers --skipLibCheck --rewriteRelativeImportExtensions --types node",
-    "build:aws-waf-worker": "vp exec tsc --ignoreConfig packages/pi-web-fetch/src/challenges/aws-waf-worker.ts packages/pi-web-fetch/src/challenges/aws-waf-solver.ts --target ES2022 --module NodeNext --moduleResolution NodeNext --outDir packages/pi-web-fetch/workers --skipLibCheck --rewriteRelativeImportExtensions --types node",
-    "test:packages": "node tests/package-smoke-test.ts",
-    "benchmark:web-fetch-extraction": "node packages/pi-web-fetch/scripts/benchmark-extraction.ts",
-    "benchmark:web-fetch-focus": "node packages/pi-web-fetch/scripts/benchmark-focus.ts",
     "prepare": "vp config"
   },
   "devDependencies": {
+    "@cloudflare/oxlint-config": "^0.2.0",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:",
     "vitest": "catalog:"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "^12.23.0",
+      "onFail": "download"
+    }
   }
 }

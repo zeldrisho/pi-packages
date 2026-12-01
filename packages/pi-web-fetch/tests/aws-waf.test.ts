@@ -24,7 +24,9 @@ async function listen(handler: RequestListener) {
     url: `http://127.0.0.1:${address.port}`,
     async close() {
       server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
     },
   };
 }
@@ -106,8 +108,8 @@ describe("AWS WAF acquisition", () => {
       },
     };
 
-    const first = await fetchRemoteContent(pageUrl, 0, 6_000, undefined, dependencies);
-    const second = await fetchRemoteContent(pageUrl, 0, 6_000, undefined, dependencies);
+    const first = await fetchRemoteContent(pageUrl, 0, 6000, undefined, dependencies);
+    const second = await fetchRemoteContent(pageUrl, 0, 6000, undefined, dependencies);
 
     expect(first.markdown).toContain("WAF-resolved content");
     expect(second.markdown).toContain("WAF-resolved content");
@@ -118,7 +120,7 @@ describe("AWS WAF acquisition", () => {
     let calls = 0;
 
     await expect(
-      fetchRemoteContent(pageUrl, 0, 6_000, undefined, {
+      fetchRemoteContent(pageUrl, 0, 6000, undefined, {
         ...baseDependencies,
         awsWafResolver: {
           async resolve() {
@@ -136,7 +138,7 @@ describe("AWS WAF acquisition", () => {
     let resolverSignal: AbortSignal | undefined;
 
     await expect(
-      fetchRemoteContent(pageUrl, 0, 6_000, undefined, {
+      fetchRemoteContent(pageUrl, 0, 6000, undefined, {
         ...baseDependencies,
         timeoutMs: 400,
         awsWafResolver: {
@@ -155,7 +157,7 @@ describe("AWS WAF acquisition", () => {
     const controller = new AbortController();
 
     await expect(
-      fetchRemoteContent(pageUrl, 0, 6_000, controller.signal, {
+      fetchRemoteContent(pageUrl, 0, 6000, controller.signal, {
         ...baseDependencies,
         awsWafResolver: {
           async resolve() {
@@ -172,7 +174,7 @@ describe("AWS WAF acquisition", () => {
     let calls = 0;
 
     await expect(
-      fetchRemoteContent(pageUrl, 0, 6_000, undefined, {
+      fetchRemoteContent(pageUrl, 0, 6000, undefined, {
         ...baseDependencies,
         solveAwsWafChallenges: false,
         awsWafResolver: {

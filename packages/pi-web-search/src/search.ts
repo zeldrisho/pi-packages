@@ -26,11 +26,11 @@ import { InflightCoalescer } from "./inflight";
 import { SEARCH_DEFAULT_RESULT_COUNT } from "./limits";
 import { answerSchema, searchBraveAnswers, type BraveAnswer } from "./answers";
 
-const CACHE_TTL_MS = 24 * 60 * 60 * 1_000;
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 const CACHE_MAX_ENTRIES = 100;
 
-const CACHE_MAX_RESULT_BYTES = 20 * 1_024 * 1_024;
+const CACHE_MAX_RESULT_BYTES = 20 * 1024 * 1024;
 
 const MAX_INFLIGHT_REQUESTS = 100;
 
@@ -152,7 +152,7 @@ export interface SearchDetails {
 }
 
 function escapeMarkdownLinkText(value: string): string {
-  return value.replace(/([\\[\]])/g, "\\$1");
+  return value.replaceAll(/([\\[\]])/g, "\\$1");
 }
 
 /** Formats bounded provider results as untrusted Markdown for the tool response. */
@@ -264,7 +264,7 @@ function formatAnswer(answer: BraveAnswer, fallback: boolean): string {
 }
 
 interface SearchUpdate {
-  content: Array<{ type: "text"; text: string }>;
+  content: { type: "text"; text: string }[];
   details: Record<string, never>;
 }
 
@@ -541,8 +541,9 @@ export class SearchRuntime {
 
     if (meta.showStrictWarning !== undefined) evidence.showStrictWarning = meta.showStrictWarning;
 
-    if (meta.moreResultsAvailable !== undefined)
+    if (meta.moreResultsAvailable !== undefined) {
       evidence.moreResultsAvailable = meta.moreResultsAvailable;
+    }
 
     if (meta.operatorsApplied !== undefined) evidence.operatorsApplied = meta.operatorsApplied;
 
@@ -566,7 +567,7 @@ export class SearchRuntime {
     // Never use it to bypass the tool's output limits or private overflow storage.
     if (
       truncation.truncated ||
-      encoder.encode(JSON.stringify(structured)).byteLength > DEFAULT_MAX_BYTES - 2_048
+      encoder.encode(JSON.stringify(structured)).byteLength > DEFAULT_MAX_BYTES - 2048
     ) {
       structured.results = [];
       delete structured.answer;
@@ -603,6 +604,7 @@ export class SearchRuntime {
 
     // SAFETY: the bounded result DTO contains JSON data only; serialization removes
     // optional undefined properties before exposing it to programmatic callers.
+    // oxlint-disable-next-line unicorn/prefer-structured-clone -- preserve output's JSON representation
     const structuredContent = JSON.parse(JSON.stringify(structured)) as NonNullable<
       AgentToolResult["structuredContent"]
     >;

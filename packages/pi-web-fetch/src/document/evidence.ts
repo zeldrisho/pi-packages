@@ -6,9 +6,9 @@ const MAX_LINKS = 16;
 const MAX_ANCHOR_CHARACTERS = 120;
 
 /** Raw and extracted sizes below which an HTML page counts as sparsely extracted. */
-const SPARSE_MIN_RAW_CHARACTERS = 4_000;
+const SPARSE_MIN_RAW_CHARACTERS = 4000;
 
-const SPARSE_MAX_MARKDOWN_CHARACTERS = 1_024;
+const SPARSE_MAX_MARKDOWN_CHARACTERS = 1024;
 
 const SPARSE_MAX_MARKDOWN_RATIO = 0.008;
 
@@ -160,7 +160,7 @@ export function hasExtractionWarning(diagnostics: ExtractionDiagnostics): boolea
  * @returns Normalized text, truncated to MAX_ANCHOR_CHARACTERS if needed
  */
 function normalizedAnchor(value: string): string {
-  const text = value.replace(/\s+/g, " ").trim();
+  const text = value.replaceAll(/\s+/g, " ").trim();
 
   return text.length > MAX_ANCHOR_CHARACTERS
     ? `${text.slice(0, MAX_ANCHOR_CHARACTERS - 1)}…`
@@ -188,8 +188,9 @@ export function extractDocumentLinks(raw: string, pageUrl: URL): ExtractedLinks 
       continue;
     }
 
-    if (!["http:", "https:"].includes(target.protocol) || target.username || target.password)
+    if (!["http:", "https:"].includes(target.protocol) || target.username || target.password) {
       continue;
+    }
     target.hash = "";
     const anchorText = normalizedAnchor(element.textContent ?? "");
     const key = `${target.href}\0${anchorText}`;

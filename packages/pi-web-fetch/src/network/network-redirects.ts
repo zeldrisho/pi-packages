@@ -17,7 +17,7 @@ const BASE_RETRY_DELAY_MS = 250;
 
 interface OriginState {
   active: number;
-  waiting: Array<() => void>;
+  waiting: (() => void)[];
 }
 
 const origins = new Map<string, OriginState>();
@@ -121,7 +121,7 @@ function retryAfterMilliseconds(value: string | undefined, now = Date.now()): nu
   if (!value) return undefined;
   const trimmed = value.trim();
 
-  if (/^\d+(?:\.\d+)?$/u.test(trimmed)) return Number(trimmed) * 1_000;
+  if (/^\d+(?:\.\d+)?$/u.test(trimmed)) return Number(trimmed) * 1000;
   const date = Date.parse(value);
 
   if (!Number.isFinite(date)) return undefined;
@@ -144,6 +144,7 @@ async function coordinatedRequest(
   const random = dependencies.random ?? Math.random;
   const sleep = dependencies.sleep ?? defaultSleep;
 
+  // oxlint-disable-next-line no-useless-assignment -- the update feeds the next retry iteration
   for (let attempt = 0; ; attempt += 1) {
     const release = await acquireOrigin(target.url.origin, signal);
     let response: IncomingMessage;
@@ -211,8 +212,9 @@ export async function requestFollowingRedirects(
 
     if (!location) throw new Error("web_fetch received a redirect without a Location header.");
 
-    if (redirects === FETCH_MAX_REDIRECTS)
+    if (redirects === FETCH_MAX_REDIRECTS) {
       throw new Error("web_fetch followed too many redirects.");
+    }
     target = await awaitWithAbort(validateUrl(new URL(location, target.url)), signal);
     // Validators describe the originally cached resource and must not leak to a redirect target.
     // Representation preferences and challenge identities are safe to retain.

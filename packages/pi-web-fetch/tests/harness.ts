@@ -24,6 +24,36 @@ let stalledBodyReady: (() => void) | null = null;
  * slow requests, and request-counted continuation fixtures.
  */
 function fixtureResponse(request: IncomingMessage, response: ServerResponse): void {
+  if (request.url === "/watchlist-charts") {
+    const charts = [
+      ["charts-24h", "Daily"],
+      ["charts-week", "Weekly"],
+      ["charts-alltime", "All-time"],
+    ];
+    const controls = charts
+      .map(([id, label]) => `<li class="tab"><a href="#${id}">${label}</a></li>`)
+      .join("");
+    const panes = charts
+      .map(
+        ([id, label]) =>
+          `<div id="${id}">${Array.from(
+            { length: 25 },
+            (_, i) => `<div class="card-panel sale-list-item">
+            <p class="app-name">${i + 1}. ${i === 0 ? "Shared Puzzle Game" : `${label} pick ${i + 1}`}</p>
+            <p class="app-dev">${label} chart developer ${i + 1}</p>
+          </div>`,
+          ).join("")}</div>`,
+      )
+      .join("");
+
+    response.setHeader("content-type", "text/html");
+    response.end(`<html><body><main><h1>Watchlist Charts</h1>
+      <h2 id="reading-the-charts">Reading the charts</h2><p>Compare rankings across three time periods.</p>
+      <div><div><ul class="tabs">${controls}</ul></div>${panes}</div></main></body></html>`);
+
+    return;
+  }
+
   if (request.url?.startsWith("/surface-guide")) {
     response.setHeader("content-type", "text/html");
     response.end(
@@ -99,7 +129,7 @@ function fixtureResponse(request: IncomingMessage, response: ServerResponse): vo
     versionedContinuationRequests += 1;
     const version = `version-${versionedContinuationRequests}`;
     response.setHeader("content-type", "text/plain");
-    response.end(`${version}\n${"a".repeat(1_100)}\nend-${version}`);
+    response.end(`${version}\n${"a".repeat(1100)}\nend-${version}`);
 
     return;
   }
@@ -225,7 +255,7 @@ function fixtureResponse(request: IncomingMessage, response: ServerResponse): vo
       return;
     case "/continuation":
       response.setHeader("content-type", "text/plain");
-      response.end(`${"a".repeat(1_100)}\n${"b".repeat(1_100)}`);
+      response.end(`${"a".repeat(1100)}\n${"b".repeat(1100)}`);
 
       return;
     case "/cloudflare-challenge":
@@ -305,7 +335,9 @@ export function createFetchHarness() {
     },
     async stop() {
       server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
     },
     origin: () => fixtureOrigin,
     dependencies: () => fixtureDependencies,

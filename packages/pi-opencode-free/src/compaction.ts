@@ -17,7 +17,7 @@ import { isStringArray } from "./values.ts";
 type AgentMessage = Parameters<typeof convertToLlm>[0][number];
 
 /** Mirrors Pi's own headroom constant for summarization requests. */
-const WINDOW_SAFETY_TOKENS = 4_096;
+const WINDOW_SAFETY_TOKENS = 4096;
 
 /** Pi's default reserve, used when the preparation carries no compaction settings. */
 const DEFAULT_RESERVE_TOKENS = 16_384;
@@ -26,7 +26,7 @@ const DEFAULT_RESERVE_TOKENS = 16_384;
 const REQUEST_INPUT_SHARE = 0.12;
 
 /** Bounds for the derived request budget, so small and large windows both stay usable. */
-const MIN_REQUEST_INPUT_TOKENS = 4_000;
+const MIN_REQUEST_INPUT_TOKENS = 4000;
 
 const MAX_REQUEST_INPUT_TOKENS = 60_000;
 
@@ -347,7 +347,7 @@ function textTokens(text: string): number {
  * checkpoint, the instructions, and its system prompt. Deferring on the conversation
  * alone would leave Pi less output room than the estimate promises.
  */
-function promptOverheadTokens(...parts: Array<string | undefined>): number {
+function promptOverheadTokens(...parts: (string | undefined)[]): number {
   return textTokens(parts.filter((part): part is string => Boolean(part)).join("\n"));
 }
 
@@ -444,10 +444,12 @@ function batchByBudget(items: string[], budgetTokens: number): string[][] {
 
   if (current.length > 0) batches.push(current);
 
-  if (batches.length > 1 && batches[batches.length - 1].length === 1) {
-    const last = batches.pop();
+  const last = batches.at(-1);
+  const previous = batches.at(-2);
 
-    if (last) batches[batches.length - 1].push(...last);
+  if (last?.length === 1 && previous) {
+    batches.pop();
+    previous.push(...last);
   }
 
   return batches;

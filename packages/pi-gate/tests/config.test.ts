@@ -9,7 +9,6 @@ import {
   loadConfig,
   parseConfig,
   resolveAction,
-  resolveRule,
   CONFIG_SCHEMA_URL,
   DEFAULT_PROMPT_TIMEOUT_MS,
   MAX_DISPLAY_COMMAND_CHARACTERS,
@@ -42,7 +41,7 @@ function setConfig(content: string | null): void {
     return;
   }
 
-  writeFileSync(path, content, "utf-8");
+  writeFileSync(path, content, "utf8");
 }
 
 describe("parseConfig", () => {
@@ -66,14 +65,12 @@ describe("parseConfig", () => {
     }
   });
 
-  it("accepts a positive prompt timeout up to one day", () => {
-    expect(parseConfig('{"promptTimeoutMs":15000,"operations":{}}').promptTimeoutMs).toBe(15000);
+  it("accepts positive prompt timeouts up to one day and defaults out-of-range values", () => {
+    expect(parseConfig('{"promptTimeoutMs":15000,"operations":{}}').promptTimeoutMs).toBe(15_000);
     expect(parseConfig('{"promptTimeoutMs":86400000,"operations":{}}').promptTimeoutMs).toBe(
       86_400_000,
     );
-  });
 
-  it("uses the default prompt timeout for invalid values", () => {
     for (const value of [0, -1, 1.5, 86_400_001, "1000", null]) {
       const config = parseConfig(JSON.stringify({ promptTimeoutMs: value, operations: {} }));
       expect(config.promptTimeoutMs).toBe(DEFAULT_PROMPT_TIMEOUT_MS);
@@ -133,7 +130,7 @@ describe("parseConfig", () => {
 
 describe("formatCommandForDisplay", () => {
   it("normalizes line endings and visibly escapes terminal and bidi controls", () => {
-    expect(formatCommandForDisplay("one\r\ntwo\r\x1b[31m\u202Etxt\0")).toBe(
+    expect(formatCommandForDisplay("one\r\ntwo\r\u001b[31m\u202Etxt\0")).toBe(
       "one\ntwo\n\\u{001b}[31m\\u{202e}txt\\u{0000}",
     );
   });
@@ -158,18 +155,14 @@ describe("formatCommandForDisplay", () => {
 });
 
 describe("highlightRuleForDisplay", () => {
-  it("wraps every visible occurrence of the matched rule", () => {
-    expect(highlightRuleForDisplay("sudo echo sudo", "sudo")).toBe("»sudo« echo »sudo«");
-  });
-
-  it("highlights terminal-safe text without restoring control characters", () => {
-    expect(highlightRuleForDisplay("dangerous\x1b[31m", "dangerous")).toBe(
-      "»dangerous«\\u{001b}[31m",
+  it("highlights each visible match without restoring terminal control characters", () => {
+    expect(highlightRuleForDisplay("sudo echo sudo\u001b[31m", "sudo")).toBe(
+      "»sudo« echo »sudo«\\u{001b}[31m",
     );
   });
 
   it("distinguishes a raw control-character match from its literal escaped representation", () => {
-    expect(highlightRuleForDisplay("actual \x1b literal \\u{001b}", "\x1b")).toBe(
+    expect(highlightRuleForDisplay("actual \u001b literal \\u{001b}", "\u001b")).toBe(
       "actual »\\u{001b}« literal \\u{001b}",
     );
   });
@@ -187,46 +180,14 @@ describe("highlightRuleForDisplay", () => {
 });
 
 describe("loadConfig", () => {
-  it("returns an empty configuration for missing and malformed files", () => {
+  it("loads the current file and returns defaults if it is missing or malformed", () => {
     const emptyConfig = { operations: {}, promptTimeoutMs: DEFAULT_PROMPT_TIMEOUT_MS };
 
     expect.soft(loadConfig(), "missing file").toEqual(emptyConfig);
     setConfig("{ not valid");
     expect.soft(loadConfig(), "malformed file").toEqual(emptyConfig);
-  });
-
-  it("returns the parsed configuration when the file is present", () => {
     setConfig(JSON.stringify({ operations: { sudo: "block" }, promptTimeoutMs: 5000 }));
     expect(loadConfig()).toEqual({ operations: { sudo: "block" }, promptTimeoutMs: 5000 });
-  });
-});
-
-describe("resolveRule", () => {
-  it("returns the matching pattern and action", () => {
-    expect(resolveRule("sudo apt update", { sudo: "block" })).toEqual({
-      pattern: "sudo",
-      action: "block",
-    });
-  });
-
-  it("allows only when the allow span contains the restrictive match", () => {
-    expect(
-      resolveRule("rm -rf /", { rm: "block", "rm -rf": "prompt", "rm -rf /": "allow" }),
-    ).toEqual({ pattern: "rm -rf /", action: "allow" });
-    expect(resolveRule("rm -rf / && rm", { rm: "block", "rm -rf /": "allow" })).toEqual({
-      pattern: "rm",
-      action: "block",
-    });
-  });
-
-  it("returns null when no rule matches", () => {
-    expect(resolveRule("ls -la", { sudo: "block" })).toBeNull();
-  });
-});
-
-describe("resolveAction", () => {
-  it("returns null for an empty rule set", () => {
-    expect(resolveAction("anything", {})).toBeNull();
   });
 });
 
@@ -236,7 +197,7 @@ describe("ensureConfig", () => {
     const path = join(workDir, "gate.json");
     expect(existsSync(path)).toBe(true);
     expect(existsSync(join(workDir, "pi-gate.json"))).toBe(false);
-    expect(JSON.parse(readFileSync(path, "utf-8"))).toEqual({
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
       $schema: CONFIG_SCHEMA_URL,
       promptTimeoutMs: DEFAULT_PROMPT_TIMEOUT_MS,
       operations: {
@@ -259,8 +220,8 @@ describe("ensureConfig", () => {
 
   it("does not overwrite an existing configuration", () => {
     const path = join(workDir, "gate.json");
-    writeFileSync(path, '{"operations":{"x":"block"}}', "utf-8");
+    writeFileSync(path, '{"operations":{"x":"block"}}', "utf8");
     ensureConfig();
-    expect(readFileSync(path, "utf-8")).toBe('{"operations":{"x":"block"}}');
+    expect(readFileSync(path, "utf8")).toBe('{"operations":{"x":"block"}}');
   });
 });

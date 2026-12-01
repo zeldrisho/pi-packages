@@ -11,7 +11,7 @@ Use the current Node.js LTS and run these from the repository root:
 - `vp install` installs workspace dependencies using the pnpm lockfile.
 - `vp check` checks formatting, lint, and types; `vp check --fix` applies available fixes.
 - `vp test <path>` runs focused tests, e.g. `vp test packages/pi-gate/tests/rules.test.ts`.
-- `vp run ready` runs the full CI gate, including tests, tarball inspection, and packaged smoke tests. Smoke tests may require registry access.
+- `vp run ready` runs the full CI gate, including tests, tarball inspection, and package installation checks. These checks may require registry access.
 
 Pi loads TypeScript directly; there is no general build step. For local Pi testing, load only the affected packages and follow `docs/testing.md` for isolation and model selection.
 
@@ -25,6 +25,6 @@ Use Vitest and name new tests `*.test.ts`. Prefer deterministic fixtures and moc
 
 ## Commits & Pull Requests
 
-Recent commits use short, action-oriented subjects, often with a type and optional scope (e.g. `fix(pi-antigravity): correct thinking lookup comment`). Update your branch from its target before review. Record user-facing changes under `Unreleased` in the package changelog and run `vp run format:changelog`. Follow `docs/releasing.md` before editing changelogs for a release, bumping versions, creating release tags, or publishing.
+Recent commits use short, action-oriented subjects, often with a type and optional scope (e.g. `fix(pi-web-fetch): preserve response headers`). Update your branch from its target before review. Record user-facing changes under `Unreleased` in the package changelog and run `vp run format:changelog`. Follow `docs/releasing.md` before editing changelogs for a release, bumping versions, creating release tags, or publishing.
 
 When creating or updating a pull request, review the full diff against the PR base, title the PR `<type>(<scope>): <subject>` or `<type>: <subject>` based on the dominant change, and write a concise reviewer-facing note about changed behavior and impact. Skip boilerplate headings and routine validation logs; mention verification only when it helps reviewers assess risk. Open new PRs as drafts.

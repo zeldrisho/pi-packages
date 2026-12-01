@@ -1,6 +1,7 @@
 import {
   chmodSync,
   closeSync,
+  fchmodSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -12,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { resolve, sep } from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 interface ExpiringCacheEntry<V> {
   expiresAt: number;
@@ -40,11 +41,8 @@ export function stableKeyHash(key: string): string {
 }
 
 /** Hash canonical JSON, sorting object keys recursively while preserving array order. */
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- JSON serialization defines the accepted values.
 export function canonicalKey(value: unknown): string {
-  // oxlint-disable-next-line anti-slop/no-unknown-parameters -- JSON replacer receives arbitrary JSON values.
   const json = JSON.stringify(value, (_key, entry: unknown) => {
-    // oxlint-disable-next-line anti-slop/no-runtime-typeof -- recursively sort JSON objects.
     if (entry !== null && typeof entry === "object" && !Array.isArray(entry)) {
       return Object.fromEntries(
         Object.entries(entry).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
@@ -74,6 +72,30 @@ export function resolveCachePath(directory: string, keyPath: string): string {
   }
 
   return full;
+}
+
+/** Publishes a cache file atomically using a temporary path in the same directory. */
+export function writeCacheFile(path: string, temp: string, bytes: Uint8Array): void {
+  const descriptor = openSync(temp, "wx", 0o600);
+
+  try {
+    try {
+      writeFileSync(descriptor, bytes);
+      fchmodSync(descriptor, 0o600);
+    } finally {
+      closeSync(descriptor);
+    }
+
+    renameSync(temp, path);
+  } catch (error) {
+    try {
+      unlinkSync(temp);
+    } catch {
+      // Best-effort cleanup must not hide the write or rename failure.
+    }
+
+    throw error;
+  }
 }
 
 /**
@@ -233,8 +255,9 @@ export class ExpiringLruCache<K, V> {
 
       const size = this.sizeOf(value);
 
-      if (!Number.isFinite(size) || size < 0 || size > this.maxBytes)
+      if (!Number.isFinite(size) || size < 0 || size > this.maxBytes) {
         throw new Error("oversized cache entry");
+      }
       entry = { expiresAt, size, value };
     } catch {
       this.#removeFromDisk(key);
@@ -262,22 +285,12 @@ export class ExpiringLruCache<K, V> {
       chmodSync(directory, 0o700);
       const payload = this.persistence!.serialize(value);
 
-      if (payload.byteLength > this.maxBytes * 2 + 65_536)
+      if (payload.byteLength > this.maxBytes * 2 + 65_536) {
         throw new Error("oversized cache payload");
-      const path = resolveCachePath(directory, this.persistence!.keyToPath(key));
-      const temp = `${path}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-
-      try {
-        writeFileSync(temp, Buffer.concat([encodeExpiresAt(expiresAt), payload]), { mode: 0o600 });
-        chmodSync(temp, 0o600);
-        renameSync(temp, path);
-      } finally {
-        try {
-          unlinkSync(temp);
-        } catch {
-          // The rename may already have removed the temporary path.
-        }
       }
+      const path = resolveCachePath(directory, this.persistence!.keyToPath(key));
+      const temp = `${path}.${randomUUID()}.tmp`;
+      writeCacheFile(path, temp, Buffer.concat([encodeExpiresAt(expiresAt), payload]));
     } catch {
       // Best-effort persistence: a failed disk write never fails the caller.
     }
@@ -296,7 +309,7 @@ export class ExpiringLruCache<K, V> {
 
     try {
       const files = readdirSync(persistence.directory);
-      const candidates: Array<{ path: string; size: number; mtime: number }> = [];
+      const candidates: { path: string; size: number; mtime: number }[] = [];
 
       for (const file of files) {
         const path = resolveCachePath(persistence.directory, file);

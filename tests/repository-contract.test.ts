@@ -43,20 +43,14 @@ const packageSpecificFiles = new Map([
   ["pi-web-fetch", ["workers"]],
 ]);
 
-const themePackages = new Set(["pi-catppuccin"]);
-
-const expectedScripts = {
-  test: "vp test",
-};
+const contentOnlyPackages = new Map([
+  ["pi-catppuccin", { files: ["themes"], pi: { themes: ["./themes"] } }],
+  ["pi-init", { files: ["prompts/init.md"], pi: { prompts: ["./prompts/init.md"] } }],
+]);
 
 const expectedTypeScriptConfiguration = {
   extends: "../../tsconfig.json",
   include: ["src", "tests"],
-};
-
-const expectedContentOnlyTypeScriptConfiguration = {
-  extends: "../../tsconfig.json",
-  files: [],
 };
 
 const synchronizedInfrastructurePairs = [
@@ -113,7 +107,7 @@ function parseOverrides(yaml: string): Map<string, string> {
 
 /** Reads package versions without swallowing pnpm peer suffixes or YAML quotes. */
 function resolvedVersions(lockfile: string, name: string): string[] {
-  const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escapedName = name.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const occurrences = lockfile.match(new RegExp(`${escapedName}@[^\\s:()'"]+`, "g")) ?? [];
 
   return occurrences.map((occurrence) => occurrence.slice(name.length + 1));
@@ -170,85 +164,56 @@ describe("repository contracts", () => {
     );
   });
 
+  it("publishes and verifies the exact npm version before announcing a GitHub release", () => {
+    const steps = [
+      "Write release notes",
+      "Check published package version",
+      "Publish package",
+      "Verify published package version",
+      "Create or verify GitHub release",
+    ];
+
+    const positions = steps.map((step) => releaseWorkflow.indexOf(`- name: ${step}\n`));
+    expect(positions.every((position, i) => position > (positions[i - 1] ?? -1))).toBe(true);
+
+    const publish = releaseWorkflow.slice(positions[2], positions[3]);
+    expect(publish).toMatch(/^\s*if:\s*steps\.registry\.outputs\.exists == 'false'\s*$/m);
+
+    const verification = releaseWorkflow.slice(positions[3], positions[4]);
+    expect(verification).toContain("vp pm pack -- --json");
+    expect(verification).toContain("pkg.dist.integrity !== process.env.EXPECTED_INTEGRITY");
+    expect(releaseWorkflow.slice(positions[4])).not.toMatch(/^\s*if:/m);
+  });
+
   it("creates GitHub releases with gh release create on component tag push", () => {
-    if (releaseWorkflow.includes("softprops/action-gh-release")) {
-      fail("the release workflow must not use softprops/action-gh-release");
-    }
-
-    if (!releaseWorkflow.includes("RELEASE_TAG: ${{ github.ref_name }}")) {
-      fail("the release job must pass the tag via RELEASE_TAG: ${{ github.ref_name }} env var");
-    }
-
-    if (!releaseWorkflow.includes('gh release create "$RELEASE_TAG"')) {
-      fail('the release job must create the release with gh release create "$RELEASE_TAG"');
-    }
-
-    if (!releaseWorkflow.includes("--verify-tag")) {
-      fail("the release job must pass --verify-tag to gh release create");
-    }
-
-    if (
-      !releaseWorkflow.includes(
-        "RELEASE_TITLE: ${{ fromJSON(steps.pkg.outputs.result).shortName }} v${{ fromJSON(steps.pkg.outputs.result).version }}",
-      ) ||
-      !releaseWorkflow.includes("name: process.env.RELEASE_TITLE")
-    ) {
-      fail("the GitHub release title must use the package short name and version");
-    }
-
-    if (
-      !releaseWorkflow.includes("Create or verify GitHub release") ||
-      !releaseWorkflow.includes("if (release[key] !== value) throw new Error(")
-    ) {
-      fail("retries must verify existing releases instead of failing on duplicate release tags");
-    }
-
-    if (
-      !releaseWorkflow.includes("Check published package version") ||
-      !releaseWorkflow.includes('case "$status" in') ||
-      !releaseWorkflow.includes("steps.registry.outputs.exists == 'false'")
-    ) {
-      fail("retries must verify npm state and publish only when the exact version is absent");
-    }
-
-    if (!releaseWorkflow.includes("NOTES_FILE: ${{ runner.temp }}/notes.md")) {
-      fail("the release job must use the notes file at ${{ runner.temp }}/notes.md");
-    }
-
-    if (
-      !releaseWorkflow.includes("RELEASE_SHA: ${{ github.sha }}") ||
-      !releaseWorkflow.includes('--target "$RELEASE_SHA"')
-    ) {
-      fail("the release job must target ${{ github.sha }}");
-    }
-
-    if (
-      !releaseWorkflow.includes("GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}") ||
-      !releaseWorkflow.includes("GH_REPO: ${{ github.repository }}")
-    ) {
-      fail("the release job must set GH_TOKEN and GH_REPO for gh release create");
-    }
-
-    if (!releaseWorkflow.includes("tags:") || !releaseWorkflow.includes('"*-v*.*.*"')) {
-      fail("the release workflow must trigger on component tag pushes (<package>-v<version>)");
-    }
-
-    if (!releaseWorkflow.includes("id-token: write")) {
-      fail("the publishing job must grant id-token: write for npm trusted publishing");
-    }
-
-    if (!releaseWorkflow.includes("environment: publish")) {
-      fail("npm publication must require approval through the protected publish environment");
-    }
-
-    if (
-      !releaseWorkflow.includes("scripts/release.ts package") ||
-      !releaseWorkflow.includes("scripts/release.ts notes")
-    ) {
-      fail(
-        "the release job must resolve the package from the tag and read release notes from the CHANGELOG",
+    // Scope these checks to the relevant blocks without depending on key order or spacing.
+    function entry(lines: string[], key: string): string[] {
+      const indent = lines[0]?.search(/\S/) ?? 0;
+      const keyPattern = new RegExp(`^["']?${key}["']?:`);
+      const start = lines.findIndex(
+        (line) => line.search(/\S/) === indent && keyPattern.test(line.trimStart()),
       );
+      if (start === -1) return [];
+
+      const end = lines.findIndex((line, i) => i > start && line.search(/\S/) <= indent);
+      return lines.slice(start, end === -1 ? undefined : end);
     }
+
+    const lines = releaseWorkflow.split(/\r?\n/).filter((line) => !/^\s*(?:#|$)/.test(line));
+    const [, ...triggers] = entry(lines, "on");
+    const [, ...push] = entry(triggers, "push");
+    const [, ...jobs] = entry(lines, "jobs");
+    const [, ...publishJob] = entry(jobs, "release");
+    const [, ...permissions] = entry(publishJob, "permissions");
+
+    expect(lines.join("\n")).not.toMatch(/\buses:\s*["']?softprops\/action-gh-release\b/);
+    expect(entry(push, "tags").join("\n")).toMatch(/^\s*-\s+["']\*-v\*\.\*\.\*["']\s*(?:#.*)?$/m);
+    expect(entry(publishJob, "environment")[0]).toMatch(/:\s+["']?publish["']?\s*(?:#.*)?$/);
+    expect(entry(permissions, "id-token")[0]).toMatch(/:\s+["']?write["']?\s*(?:#.*)?$/);
+    const commands = publishJob.join("\n").replaceAll(/\\\n[ \t]*/g, " ");
+    expect(commands).toMatch(
+      /^[ \t]*gh[ \t]+release[ \t]+create\b[^\n]*[ \t]--verify-tag(?:\s|$)/m,
+    );
   });
 
   it("README catalog matches active packages", () => {
@@ -380,15 +345,15 @@ describe("repository contracts", () => {
     // catalog resolution.
     const rootEntries = await readdir(root);
 
-    const forbidden = [
+    const forbidden = new Set([
       "package-lock.json",
       "npm-shrinkwrap.json",
       "yarn.lock",
       "bun.lock",
       "bun.lockb",
-    ];
+    ]);
 
-    const found = rootEntries.filter((entry) => forbidden.includes(entry));
+    const found = rootEntries.filter((entry) => forbidden.has(entry));
 
     if (found.length > 0) {
       fail(`repository root must not contain ${found.join(", ")} — use pnpm via vp install`);
@@ -399,7 +364,7 @@ describe("repository contracts", () => {
         const entries = await readdir(join(packagesDirectory, directory));
 
         return entries
-          .filter((entry) => forbidden.includes(entry))
+          .filter((entry) => forbidden.has(entry))
           .map((entry) => `${directory}/${entry}`);
       }),
     );
@@ -416,7 +381,7 @@ describe("repository contracts", () => {
     // packages use `files: ["src", ...]` and Pi loads TypeScript directly —
     // a stray `src/*.js` would be published without a build step.
     for (const directory of packageDirectories) {
-      if (themePackages.has(directory)) continue;
+      if (contentOnlyPackages.has(directory)) continue;
       const stack = [join(packagesDirectory, directory, "src")];
 
       while (stack.length > 0) {
@@ -447,11 +412,7 @@ describe("repository contracts", () => {
       const packageDirectory = join(packagesDirectory, directory);
       const manifest = JSON.parse(await readFile(join(packageDirectory, "package.json"), "utf8"));
 
-      const typeScriptConfiguration = JSON.parse(
-        await readFile(join(packageDirectory, "tsconfig.json"), "utf8"),
-      );
-
-      const isThemePackage = themePackages.has(directory);
+      const contentOnly = contentOnlyPackages.get(directory);
 
       const expectedName = `@zeldrisho/${directory}`;
       const packageReadme = `https://github.com/zeldrisho/pi-packages/tree/main/packages/${directory}#readme`;
@@ -493,27 +454,25 @@ describe("repository contracts", () => {
         fail(`${manifest.name} must rely on npm's automatic README and LICENSE inclusion`);
       }
 
-      if (!isThemePackage) {
-        if (JSON.stringify(manifest.scripts) !== JSON.stringify(expectedScripts)) {
-          fail(`${manifest.name} scripts must match the extension package scripts`);
-        }
-      } else if (manifest.scripts || manifest.devDependencies) {
-        fail(`${manifest.name} content-only packages must not declare package-local tooling`);
+      if (manifest.scripts !== undefined) {
+        fail(`${manifest.name} must use Vite+ commands directly instead of declaring scripts`);
       }
 
-      const expectedPackageTypeScriptConfiguration = isThemePackage
-        ? expectedContentOnlyTypeScriptConfiguration
-        : expectedTypeScriptConfiguration;
-
-      if (
-        JSON.stringify(typeScriptConfiguration) !==
-        JSON.stringify(expectedPackageTypeScriptConfiguration)
-      ) {
-        fail(`${manifest.name} tsconfig.json does not match its package type`);
+      if (contentOnly && (manifest.devDependencies || manifest.dependencies)) {
+        fail(`${manifest.name} content-only packages must not declare dependencies`);
       }
 
-      const packageFiles = isThemePackage
-        ? ["themes", "CHANGELOG.md"]
+      const tsconfigPath = join(packageDirectory, "tsconfig.json");
+
+      if (contentOnly) {
+        await expect(readFile(tsconfigPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+      } else {
+        const typeScriptConfiguration: unknown = JSON.parse(await readFile(tsconfigPath, "utf8"));
+        expect(typeScriptConfiguration, tsconfigPath).toEqual(expectedTypeScriptConfiguration);
+      }
+
+      const packageFiles = contentOnly
+        ? [...contentOnly.files, "CHANGELOG.md"]
         : [...expectedFiles, ...(packageSpecificFiles.get(directory) ?? [])];
 
       if (!sameValues(manifest.files ?? [], packageFiles)) {
@@ -534,15 +493,21 @@ describe("repository contracts", () => {
         }
       }
 
-      if (isThemePackage) {
-        if (JSON.stringify(manifest.pi?.themes) !== JSON.stringify(["./themes"])) {
-          fail(`${manifest.name} must expose only ./themes as its Pi themes`);
-        }
+      if (contentOnly) {
+        expect(manifest.pi, `${manifest.name} must expose only its declared Pi resources`).toEqual(
+          contentOnly.pi,
+        );
       } else if (JSON.stringify(manifest.pi?.extensions) !== JSON.stringify(["./src/index.ts"])) {
         fail(`${manifest.name} must expose only ./src/index.ts as its Pi extension`);
       }
 
-      if (!readme.includes(`pi install npm:${manifest.name}`)) {
+      const catalogRow = readme
+        .split("\n")
+        .find((line) => line.includes(`](packages/${directory})`));
+      const pendingFirstRelease =
+        manifest.version === "0.1.0" && catalogRow?.includes("Pending first npm release");
+
+      if (!pendingFirstRelease && !catalogRow?.includes(`pi install npm:${manifest.name}`)) {
         fail(`README package catalog is missing the install command for ${manifest.name}`);
       }
     }

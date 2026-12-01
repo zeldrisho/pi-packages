@@ -10,6 +10,7 @@ import {
 
 describe("web_fetch limit contracts", () => {
   it("exposes only URL, focus query, and character offset with runtime bounds", () => {
+    // oxlint-disable-next-line unicorn/prefer-structured-clone -- verify the schema as sent to the host
     const schema = JSON.parse(JSON.stringify(webFetchParameters));
     expect(Object.keys(schema.properties)).toEqual(["url", "query", "offset"]);
     expect(schema.properties.url.description).toBeUndefined();
@@ -32,14 +33,20 @@ describe("web_fetch limit contracts", () => {
       { url: "https://example.com", offset: -1 },
       { url: "https://example.com", offset: 0.5 },
       { url: "https://example.com", offset: FETCH_MAX_OFFSET_CHARACTERS + 1 },
-    ])
+    ]) {
       expect(Check(webFetchParameters, params)).toBe(false);
+    }
   });
 
-  it("rejects invalid URL lengths and numeric limits at runtime", async () => {
+  it("rejects invalid parameters at runtime", async () => {
     const url = "https://example.com";
 
     const samples = [
+      [
+        "blank focus query",
+        { url, query: "   " },
+        "query must contain between 1 and 400 characters",
+      ],
       ["fractional offset", { url, offset: 1.5 }, "offset must be an integer"],
       [
         "oversized URL",

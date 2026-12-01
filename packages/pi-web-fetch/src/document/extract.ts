@@ -2,6 +2,8 @@ import { parseHTML } from "linkedom";
 import type { DefuddleResponse } from "defuddle/node";
 import { stripExtractedCssCruft } from "./markdown-cleanup.ts";
 import { buildFragmentOffsets } from "./fragment-index.ts";
+import { isFragmentTabId, urlFragment, urlWithoutFragment } from "./fragments.ts";
+import { MAX_CACHED_FRAGMENT_TABS, type CompleteDocument } from "./content.ts";
 import { assertConversionDepth } from "./complexity.ts";
 import { hasJavaScriptMarkers, isSparseExtraction } from "./evidence.ts";
 
@@ -13,7 +15,7 @@ const RAW_ID_SELECTOR_SAFE = /^-?[_a-zA-Z][-_a-zA-Z0-9]*$/;
 const NOSCRIPT_FALLBACK_MIN_CHARACTERS = 200;
 
 /** Primary extraction length below which a JavaScript-required page counts as a shell. */
-const NOSCRIPT_PRIMARY_MAX_CHARACTERS = 1_024;
+const NOSCRIPT_PRIMARY_MAX_CHARACTERS = 1024;
 
 /** Removes schema.org scripts that Defuddle would report directly to the process console. */
 function removeMalformedSchemaOrgData(document: Document): void {
@@ -21,9 +23,9 @@ function removeMalformedSchemaOrgData(document: Document): void {
     'script[type="application/ld+json"]',
   )) {
     const jsonContent = (script.textContent || "")
-      .replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "")
+      .replaceAll(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "")
       .replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, "$1")
-      .replace(/^\s*(\*\/|\/\*)\s*|\s*(\*\/|\/\*)\s*$/g, "")
+      .replaceAll(/^\s*(\*\/|\/\*)\s*|\s*(\*\/|\/\*)\s*$/g, "")
       .trim();
 
     try {
@@ -100,15 +102,10 @@ function normalizeFragmentDocument(document: Document): void {
 
   const html = document.createElement("html");
   const head = document.createElement("head");
-  const body = document.createElement("body");
+  const body = root?.tagName === "BODY" ? root : document.createElement("body");
+  const nodes = body === root ? [] : [...document.childNodes];
   html.appendChild(head);
   html.appendChild(body);
-
-  const nodes = root
-    ? root.tagName === "BODY"
-      ? [...root.childNodes]
-      : [...document.childNodes]
-    : [...document.childNodes];
 
   for (const node of nodes) {
     if (node.nodeType === 3) {
@@ -136,6 +133,57 @@ function normalizeFragmentDocument(document: Document): void {
   document.insertBefore(html, document.firstChild);
 }
 
+function isExplicitlyHidden(element: Element): boolean {
+  return (
+    element.hasAttribute("hidden") ||
+    element.getAttribute("aria-hidden")?.trim().toLowerCase() === "true" ||
+    /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!important\s*)?(?:;|$)/i.test(
+      element.getAttribute("style") ?? "",
+    )
+  );
+}
+
+/** Removes hidden content, preserving the body element for fallback extraction. */
+function removeHiddenBodyElements(document: Document): boolean {
+  const { body } = document;
+
+  if (isExplicitlyHidden(body)) {
+    body.replaceChildren();
+    return true;
+  }
+
+  for (const element of body.querySelectorAll("[hidden], [aria-hidden], [style]")) {
+    if (isExplicitlyHidden(element)) element.remove();
+  }
+
+  return false;
+}
+
+/** Detects an explicitly marked but empty main region with a script in place of content. */
+function hasEmptyScriptedMain(document: Document): boolean {
+  const regions = document.body.querySelectorAll('main, [role="main"]');
+
+  if (regions.length !== 1) return false;
+
+  const main = regions[0];
+
+  if (
+    !main.querySelector("script") ||
+    main.querySelector("img, svg, video, audio, canvas, iframe, object, embed, form")
+  ) {
+    return false;
+  }
+
+  const copy = document.createElement("div");
+  copy.appendChild(main.cloneNode(true));
+
+  for (const element of copy.querySelectorAll("script, style, template, noscript")) {
+    element.remove();
+  }
+
+  return !(copy.textContent ?? "").trim();
+}
+
 /**
  * Extracts normalized plain text from HTML when structured Markdown extraction is unavailable.
  *
@@ -154,22 +202,7 @@ export function htmlToMarkdownFallback(html: string): string {
     element.remove();
   }
 
-  for (const element of document.querySelectorAll("[hidden], [aria-hidden], [style]")) {
-    const style = element.getAttribute("style") ?? "";
-
-    const hiddenStyle =
-      /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!important\s*)?(?:;|$)/i.test(
-        style,
-      );
-
-    if (
-      element.hasAttribute("hidden") ||
-      element.getAttribute("aria-hidden")?.trim().toLowerCase() === "true" ||
-      hiddenStyle
-    ) {
-      element.remove();
-    }
-  }
+  removeHiddenBodyElements(document);
 
   for (const element of document.body.querySelectorAll(
     "p, div, section, article, li, blockquote, pre, h1, h2, h3, h4, h5, h6, br, tr",
@@ -178,10 +211,10 @@ export function htmlToMarkdownFallback(html: string): string {
   }
 
   return document.body.textContent
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n[ \t]+/g, "\n")
-    .replace(/[ \t]{2,}/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
+    .replaceAll(/[ \t]+\n/g, "\n")
+    .replaceAll(/\n[ \t]+/g, "\n")
+    .replaceAll(/[ \t]{2,}/g, " ")
+    .replaceAll(/\n{3,}/g, "\n\n")
     .trim();
 }
 
@@ -232,7 +265,6 @@ function resolveDocumentRelativeMetadataUrls(document: Document, pageUrl: URL): 
  * @param value - The value to check
  * @returns `true` if the value is a string
  */
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- type-guard helper intentionally narrows unknown at call site
 function isString(value: unknown): value is string {
   return typeof value === "string";
 }
@@ -246,8 +278,7 @@ function isBarePathnameInvalidUrl(cause: unknown): boolean {
   const input = (cause as NodeJS.ErrnoException & { input?: unknown }).input;
 
   if (isString(input) && input.startsWith("/")) return true;
-  // SAFETY: Error.stack is an optional string populated by V8; we coerce it for pattern matching.
-  const detail = `${cause.message}\n${(cause as Error).stack ?? ""}`;
+  const detail = `${cause.message}\n${cause.stack ?? ""}`;
 
   // Node's ERR_INVALID_URL prints `input: '/path'` in the message/stack even when
   // `input` is not on the error instance in some Node versions.
@@ -274,8 +305,12 @@ function stripChromeWrappers(document: Document, baseUrl: URL): void {
 
 /** Restricts GitHub repository roots to their rendered README, when available. */
 function isolateGitHubReadme(document: Document, baseUrl: URL): boolean {
-  if (baseUrl.hostname !== "github.com" || baseUrl.pathname.split("/").filter(Boolean).length !== 2)
+  if (
+    baseUrl.hostname !== "github.com" ||
+    baseUrl.pathname.split("/").filter(Boolean).length !== 2
+  ) {
     return false;
+  }
 
   let readme = document.querySelector("main article.markdown-body.entry-content[itemprop='text']");
 
@@ -326,7 +361,7 @@ function deduplicateAdjacentLinks(markdown: string): string {
   }
 
   // Also collapse duplicate adjacent blocks like a repeated vite-plus tag link paragraph.
-  return out.join("\n").replace(/(\[[^\n]+?\([^)]+\)[^\n]*\n)\1/g, "$1");
+  return out.join("\n").replaceAll(/(\[[^\n]+?\([^)]+\)[^\n]*\n)\1/g, "$1");
 }
 
 /**
@@ -390,9 +425,11 @@ async function runDefuddle(
     // Let Defuddle's scheduled microtask/macrotask work settle so a detached
     // rejection is observed by the guard instead of reaching the harness.
     await Promise.resolve();
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
 
-    if (escapedRejection !== undefined) throw escapedRejection;
+    if (escapedRejection !== undefined) return undefined;
 
     return result;
   } catch {
@@ -478,6 +515,10 @@ async function extractHtmlDocument(
   let advertised: AdvertisedLinks = {};
   let fallbackHtml = html;
   let githubReadme = false;
+  let emptyScriptedMain = false;
+
+  const omitSparseChrome = (markdown: string): string =>
+    emptyScriptedMain && isSparseExtraction(html.length, markdown.length) ? "" : markdown;
 
   try {
     assertAbsoluteHttpUrl(baseUrl);
@@ -497,9 +538,14 @@ async function extractHtmlDocument(
     stripChromeWrappers(document, baseUrl);
     advertised = readAdvertisedLinks(document, baseUrl);
 
+    if (removeHiddenBodyElements(document)) {
+      return { markdown: "", extractor: "basic", ...advertised };
+    }
+
     githubReadme = isolateGitHubReadme(document, baseUrl);
 
     if (githubReadme) fallbackHtml = document.documentElement.outerHTML;
+    emptyScriptedMain = isSparseExtraction(html.length, 0) && hasEmptyScriptedMain(document);
     normalizeSelectorUnsafeIds(document);
     // Pass the full absolute URL so Defuddle resolves relative links (e.g.
     // `/owner/repo/releases`) and metadata against the real origin instead of
@@ -513,12 +559,14 @@ async function extractHtmlDocument(
     const trimmedTitle = result?.title?.trim();
 
     if (markdown) {
+      const visibleMarkdown = omitSparseChrome(markdown);
+
       return {
-        markdown,
+        markdown: visibleMarkdown,
         title: trimmedTitle || undefined,
         extractor: "defuddle",
         githubReadme,
-        fragmentOffsets: buildFragmentOffsets(document, markdown, originalIds),
+        fragmentOffsets: buildFragmentOffsets(document, visibleMarkdown, originalIds),
         ...advertised,
       };
     }
@@ -526,7 +574,10 @@ async function extractHtmlDocument(
     // Fall through to the basic converter for malformed or unsupported pages.
   }
 
-  const fallbackMarkdown = stripExtractedCssCruft(htmlToMarkdownFallback(fallbackHtml));
+  const fallbackMarkdown = omitSparseChrome(
+    stripExtractedCssCruft(htmlToMarkdownFallback(fallbackHtml)),
+  );
+
   let fragmentOffsets: Record<string, number> = {};
 
   try {
@@ -544,18 +595,29 @@ async function extractHtmlDocument(
   };
 }
 
+type SurfaceHtml = Pick<
+  NonNullable<CompleteDocument["surfaceView"]>,
+  "selected" | "omitted" | "fragmentSelected"
+> & { html: string };
+
+/** A URL-selected pane may be hidden by the server's default tab state. */
+function revealPane(pane: Element): void {
+  pane.removeAttribute("hidden");
+  pane.removeAttribute("aria-hidden");
+  pane.removeAttribute("style");
+}
+
 /** Select only an explicitly requested, unambiguous surface control and sibling panes. */
-function selectSurfaceHtml(
-  html: string,
-  url: URL,
-): { html: string; selected: string; omitted: number } | undefined {
+function selectSurfaceHtml(html: string, url: URL): SurfaceHtml | undefined {
   const values = url.searchParams.getAll("tab");
 
   if (values.length !== 1 || !/^[a-z0-9-]{1,40}$/u.test(values[0])) return undefined;
   const selected = values[0];
   const { document } = parseHTML(html);
   normalizeFragmentDocument(document);
-  const candidates: Array<{ panes: Element[]; chosen: Element }> = [];
+
+  if (isExplicitlyHidden(document.body)) return undefined;
+  const candidates: { panes: Element[]; chosen: Element }[] = [];
 
   // Standard ARIA controls identify their panels by ID. The query value must
   // match a control ID or panel ID exactly; labels are not URL identifiers.
@@ -608,8 +670,9 @@ function selectSurfaceHtml(
       chosen &&
       ids.every((id) => id && paneIds.includes(id)) &&
       surfacePanes.every((pane) => pane.parentElement === surfacePanes[0].parentElement)
-    )
+    ) {
       candidates.push({ panes: surfacePanes, chosen });
+    }
   }
 
   const unique = candidates.filter(
@@ -630,12 +693,99 @@ function selectSurfaceHtml(
   if (!chosen?.textContent?.trim()) return undefined;
 
   for (const pane of panes) if (pane !== chosen) pane.remove();
-  // The selected pane may be hidden by the server's default inline state.
-  chosen.removeAttribute("hidden");
-  chosen.removeAttribute("aria-hidden");
-  chosen.removeAttribute("style");
+  revealPane(chosen);
 
   return { html: document.documentElement.outerHTML, selected, omitted: panes.length - 1 };
+}
+
+/** Indexes unambiguous same-page tab links so ordinary anchors can reuse the full page. */
+function fragmentTabPanes(html: string, url: URL): Map<string, { pane: Element; omitted: number }> {
+  const selections = new Map<string, { pane: Element; omitted: number }>();
+  const { document } = parseHTML(html);
+  normalizeFragmentDocument(document);
+  const groups = document.querySelectorAll('ul.tabs, [role="tablist"]');
+
+  if (!groups.length || isExplicitlyHidden(document.body)) return selections;
+  const baseHref = document.querySelector("base[href]")?.getAttribute("href");
+
+  if (baseHref) {
+    const base = URL.parse(baseHref, url);
+
+    if (!base || urlWithoutFragment(base.href) !== urlWithoutFragment(url.href)) return selections;
+  }
+
+  const byId = new Map<string, Element | null>();
+
+  for (const pane of document.querySelectorAll("[id]")) {
+    byId.set(pane.id, byId.has(pane.id) ? null : pane);
+  }
+
+  const seen = new Set<string>();
+
+  for (const group of groups) {
+    const materialize = group.matches("ul.tabs");
+    const controls = materialize
+      ? [...group.children].map((item) =>
+          item.matches("li.tab") && item.children.length === 1 ? item.firstElementChild : null,
+        )
+      : [...group.querySelectorAll('[role="tab"]')].filter(
+          (control) => control.closest('[role="tablist"]') === group,
+        );
+
+    if (controls.length < 2 || controls.length > 20) continue;
+    const ids = controls.map((control) => {
+      const href = control?.matches("a[href]") ? control.getAttribute("href") : undefined;
+
+      if (!href?.startsWith("#")) return undefined;
+      const id = urlFragment(new URL(href, url).href);
+      const target = control?.getAttribute("aria-controls");
+
+      return target === null || target === id ? id : undefined;
+    });
+    if (new Set(ids).size !== ids.length) continue;
+    const panes = ids.map((id) => (id === undefined ? undefined : byId.get(id)));
+    const parent = panes[0]?.parentElement;
+
+    if (
+      !parent ||
+      panes.some(
+        (pane) =>
+          !pane ||
+          pane.parentElement !== parent ||
+          pane.contains(group) ||
+          (!materialize && pane.getAttribute("role") !== "tabpanel"),
+      )
+    ) {
+      continue;
+    }
+
+    for (const [index, pane] of panes.entries()) {
+      const id = ids[index];
+
+      if (!pane || !id || !isFragmentTabId(id)) continue;
+
+      if (seen.has(id)) {
+        selections.delete(id);
+      } else if (pane.textContent?.trim()) {
+        selections.set(id, { pane, omitted: panes.length - 1 });
+      }
+
+      seen.add(id);
+    }
+  }
+
+  return selections;
+}
+
+function materializeFragmentTab(selected: string, pane: Element, omitted: number): SurfaceHtml {
+  revealPane(pane);
+
+  return {
+    html: `<html><head></head><body><main>${pane.outerHTML}</main></body></html>`,
+    selected,
+    omitted,
+    fragmentSelected: true,
+  };
 }
 
 /** Removes non-selected Android Compose BOM rows from the HTML table. */
@@ -665,6 +815,9 @@ function noscriptFallbackHtml(html: string): string | undefined {
 
   try {
     const { document } = parseHTML(html);
+    normalizeFragmentDocument(document);
+
+    if (isExplicitlyHidden(document.body)) return undefined;
 
     sections = [...document.querySelectorAll("noscript")].flatMap((block) => {
       const inner = block.innerHTML.trim();
@@ -717,8 +870,9 @@ async function extractNoscriptFallback(
     if (
       fallback.markdown.length < NOSCRIPT_FALLBACK_MIN_CHARACTERS ||
       fallback.markdown.length <= primary.markdown.length
-    )
+    ) {
       return undefined;
+    }
 
     return {
       ...fallback,
@@ -739,33 +893,37 @@ async function extractNoscriptFallback(
 export async function extractHtmlToMarkdown(
   html: string,
   baseUrl: URL,
+  fragmentTab?: string,
 ): Promise<
-  Awaited<ReturnType<typeof extractHtmlDocument>> & {
-    surfaceView?: {
-      selected: string;
-      omitted: number;
-      markdown: string;
-      fragmentOffsets?: Record<string, number>;
-    };
-  }
+  Awaited<ReturnType<typeof extractHtmlDocument>> &
+    Pick<CompleteDocument, "surfaceView" | "fragmentTabs">
 > {
   assertConversionDepth(html);
   const primary = await extractHtmlDocument(html, baseUrl);
   const complete = (await extractNoscriptFallback(html, baseUrl, primary)) ?? primary;
 
   try {
-    const surface = selectSurfaceHtml(html, baseUrl);
+    let surface = selectSurfaceHtml(html, baseUrl);
+    const tabs = surface ? undefined : fragmentTabPanes(html, baseUrl);
+    const pane = fragmentTab ? tabs?.get(fragmentTab) : undefined;
 
-    if (!surface) return complete;
-    const view = await extractHtmlDocument(surface.html, baseUrl);
+    if (pane && fragmentTab) surface = materializeFragmentTab(fragmentTab, pane.pane, pane.omitted);
+    const view = surface ? await extractHtmlDocument(surface.html, baseUrl) : undefined;
 
-    if (!view.markdown.trim()) return complete;
+    if (pane && fragmentTab && !view?.markdown.trim()) tabs?.delete(fragmentTab);
+    // Leave oversized inventories unknown rather than misclassifying a valid tab.
+    const fragmentTabs =
+      (tabs?.size ?? 0) <= MAX_CACHED_FRAGMENT_TABS ? [...(tabs?.keys() ?? [])] : undefined;
+
+    if (!surface || !view?.markdown.trim()) return { ...complete, fragmentTabs };
 
     return {
       ...complete,
+      fragmentTabs,
       surfaceView: {
         selected: surface.selected,
         omitted: surface.omitted,
+        fragmentSelected: surface.fragmentSelected,
         markdown: view.markdown,
         fragmentOffsets: view.fragmentOffsets,
       },

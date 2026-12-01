@@ -9,13 +9,17 @@ import {
   type AgentToolResult,
 } from "@earendil-works/pi-coding-agent";
 import { ExpiringLruCache, stableKeyHash, canonicalKey, type CachePersistence } from "./cache";
-import { sliceCompleteDocument, type CompleteDocument } from "./document/content.ts";
+import {
+  MAX_CACHED_FRAGMENT_TABS,
+  sliceCompleteDocument,
+  type CompleteDocument,
+} from "./document/content.ts";
 import { revalidateCompleteDocument, type FetchRemoteDependencies } from "./acquisition/fetch.ts";
 import { fetchDocumentWithLlmsTxtSupport } from "./acquisition/llms.ts";
 import { extractHtmlToMarkdown, filterAndroidBomHtml } from "./document/extract.ts";
 import { focusMarkdown, type FocusDetails } from "./document/focus.ts";
 import { isCachedOpenapi } from "./document/openapi.ts";
-import { resolveFragmentOffset, urlWithoutFragment } from "./document/fragments.ts";
+import { fragmentTabId, resolveFragmentOffset, urlWithoutFragment } from "./document/fragments.ts";
 import { InflightCoalescer } from "./inflight";
 import { createDocumentOutline, type DocumentOutline } from "./document/outline.ts";
 import { redactUrlForDisplay } from "./redact";
@@ -28,13 +32,16 @@ import {
   FETCH_MIN_MAX_CHARACTERS,
 } from "./limits";
 
-const CACHE_TTL_MS = 24 * 60 * 60 * 1_000;
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 const CACHE_STALE_RETENTION_MS = 7 * CACHE_TTL_MS;
 
+// Bump when HTML extraction changes must invalidate persisted results, even fresh ones.
+const HTML_EXTRACTION_CACHE_VERSION = 2;
+
 const CACHE_MAX_ENTRIES = 100;
 
-const CACHE_MAX_MARKDOWN_BYTES = 20 * 1_024 * 1_024;
+const CACHE_MAX_MARKDOWN_BYTES = 20 * 1024 * 1024;
 
 const MAX_INFLIGHT_REQUESTS = 100;
 
@@ -142,8 +149,9 @@ export function classifyContentKind(
 
   if (path === "/llms.txt" || path.endsWith("/llms.txt")) return "llms-index";
 
-  if (host === "raw.githubusercontent.com" || host === "gist.githubusercontent.com")
+  if (host === "raw.githubusercontent.com" || host === "gist.githubusercontent.com") {
     return "code-file";
+  }
 
   if (host === "github.com") {
     const segments = path.split("/").filter(Boolean);
@@ -253,7 +261,7 @@ export interface WebFetchDetails {
 }
 
 interface WebFetchUpdate {
-  content: Array<{ type: "text"; text: string }>;
+  content: { type: "text"; text: string }[];
   details: Record<string, never>;
 }
 
@@ -348,10 +356,14 @@ const completeDocumentCacheSchema = Type.Object(
     url: Type.String(),
     contentType: Type.String(),
     markdown: Type.String(),
+    fragmentTabs: Type.Optional(
+      Type.Array(Type.String({ maxLength: 80 }), { maxItems: MAX_CACHED_FRAGMENT_TABS }),
+    ),
     surfaceView: Type.Optional(
       Type.Object({
-        selected: Type.String({ maxLength: 40 }),
+        selected: Type.String({ maxLength: 80 }),
         omitted: Type.Integer({ minimum: 1, maximum: 19 }),
+        fragmentSelected: Type.Optional(Type.Literal(true)),
         markdown: Type.String(),
         fragmentOffsets: Type.Optional(Type.Record(Type.String(), Type.Number())),
       }),
@@ -406,13 +418,27 @@ const completeDocumentCacheSchema = Type.Object(
   { additionalProperties: true },
 );
 
+const htmlExtractionCacheMarker = Type.Object({
+  htmlExtractionCacheVersion: Type.Literal(HTML_EXTRACTION_CACHE_VERSION),
+});
+
 function isCompleteDocument(value: CompleteDocument): boolean {
-  return Check(completeDocumentCacheSchema, value);
+  return (
+    Check(completeDocumentCacheSchema, value) &&
+    (value.extractor === "raw" || Check(htmlExtractionCacheMarker, value))
+  );
 }
 
 const fetchCachePersistence: CachePersistence<string, CompleteDocument> = {
   directory: resolveCacheDirectory("pi-web-fetch"),
-  serialize: (document) => encoder.encode(JSON.stringify(document)),
+  serialize: (document) =>
+    encoder.encode(
+      JSON.stringify(
+        document.extractor === "raw"
+          ? document
+          : { ...document, htmlExtractionCacheVersion: HTML_EXTRACTION_CACHE_VERSION },
+      ),
+    ),
   // SAFETY: JSON is validated immediately below before entering the cache.
   deserialize: (bytes) => JSON.parse(new TextDecoder().decode(bytes)) as CompleteDocument,
   validate: isCompleteDocument,
@@ -424,7 +450,8 @@ const fetchCache = new ExpiringLruCache<string, CompleteDocument>(
   CACHE_MAX_MARKDOWN_BYTES,
   (document) =>
     encoder.encode(document.markdown).byteLength +
-    encoder.encode(document.surfaceView?.markdown ?? "").byteLength,
+    encoder.encode(document.surfaceView?.markdown ?? "").byteLength +
+    (document.fragmentTabs?.reduce((length, id) => length + id.length, 0) ?? 0),
   undefined,
   fetchCachePersistence,
 );
@@ -502,12 +529,13 @@ export async function executeWebFetch(
     );
   }
 
-  if (params.url.length < 1 || params.url.length > 2_048) {
+  if (params.url.length < 1 || params.url.length > 2048) {
     throw new Error("web_fetch url must contain between 1 and 2048 characters.");
   }
 
   const displayRequestedUrl = redactUrlForDisplay(params.url);
   const sourceUrl = urlWithoutFragment(params.url);
+  const fragmentTab = fragmentTabId(params.url);
   const bomVersion = androidBomVersionQuery(sourceUrl, params.query);
 
   // Older persisted entries predate surface views and must not mask explicit selections.
@@ -518,16 +546,37 @@ export async function executeWebFetch(
   if (bomVersion) cacheDimensions.androidBomVersion = bomVersion;
 
   const cacheKey = canonicalKey({ url: sourceUrl, ...cacheDimensions });
-
-  let document = fetchCache.get(cacheKey);
+  const tabKey = fragmentTab
+    ? canonicalKey({ url: sourceUrl, ...cacheDimensions, fragmentTab })
+    : undefined;
+  const canonical = fetchCache.get(cacheKey);
   const now = Date.now();
+  const isFresh = (entry: CompleteDocument | undefined): boolean =>
+    Boolean(
+      entry &&
+      !entry.llmsTxtFallback &&
+      !entry.extractionDiagnostics?.botWall &&
+      (entry.cachedAt === undefined || now - entry.cachedAt < CACHE_TTL_MS),
+    );
+  const canonicalMatches =
+    !fragmentTab ||
+    (canonical?.fragmentTabs
+      ? !canonical.fragmentTabs.includes(fragmentTab)
+      : canonical?.extractor === "raw" &&
+        !canonical.markdownAlternateFallback &&
+        !canonical.representationFallback &&
+        !canonical.llmsTxtFallback);
+  let document = canonicalMatches ? canonical : undefined;
 
-  const fresh = Boolean(
-    document &&
-    !document.llmsTxtFallback &&
-    !document.extractionDiagnostics?.botWall &&
-    (document.cachedAt === undefined || now - document.cachedAt < CACHE_TTL_MS),
-  );
+  if (fragmentTab && tabKey && !isFresh(document)) {
+    const tab = fetchCache.get(tabKey);
+
+    if (tab?.surfaceView?.fragmentSelected && tab.surfaceView.selected === fragmentTab) {
+      document = tab;
+    }
+  }
+
+  const fresh = isFresh(document);
 
   let cacheStatus: CacheStatus = fresh ? "hit" : "miss";
   onUpdate?.({
@@ -546,9 +595,29 @@ export async function executeWebFetch(
 
   if (!fresh) {
     const stale = document;
+    const acquisitionDependencies: FetchRemoteDependencies =
+      bomVersion || fragmentTab
+        ? {
+            ...dependencies,
+            extractHtml: async (html, url) => {
+              if (!bomVersion) {
+                return (dependencies.extractHtml ?? extractHtmlToMarkdown)(html, url, fragmentTab);
+              }
 
+              const filtered = filterAndroidBomHtml(html, bomVersion);
+
+              if (filtered === undefined) {
+                throw new Error(`web_fetch: Android BOM version ${bomVersion} was not found.`);
+              }
+
+              return extractHtmlToMarkdown(filtered, url, fragmentTab);
+            },
+          }
+        : dependencies;
+
+    // Keep pending fragment selections separate until extraction identifies the view.
     const acquisition = await inflightFetches.run(
-      cacheKey,
+      tabKey ?? cacheKey,
       async (sharedSignal) => {
         let fetched: CompleteDocument;
         let acquisitionStatus: FetchAcquisition["cacheStatus"] = "miss";
@@ -568,26 +637,12 @@ export async function executeWebFetch(
             sourceUrl,
             stale,
             sharedSignal,
-            dependencies,
+            acquisitionDependencies,
           );
 
           fetched = outcome.document;
           acquisitionStatus = outcome.revalidated ? "revalidated" : "miss";
         } else {
-          const acquisitionDependencies = bomVersion
-            ? {
-                ...dependencies,
-                extractHtml: async (html: string, url: URL) => {
-                  const filtered = filterAndroidBomHtml(html, bomVersion);
-
-                  if (filtered === undefined)
-                    throw new Error(`web_fetch: Android BOM version ${bomVersion} was not found.`);
-
-                  return extractHtmlToMarkdown(filtered, url);
-                },
-              }
-            : dependencies;
-
           fetched = await fetchDocumentWithLlmsTxtSupport(
             sourceUrl,
             sharedSignal,
@@ -598,7 +653,11 @@ export async function executeWebFetch(
         }
 
         if (!fetched.extractionDiagnostics?.botWall) {
-          fetchCache.set(cacheKey, fetched, Date.now() + CACHE_STALE_RETENTION_MS);
+          const storageKey = fetched.surfaceView?.fragmentSelected ? tabKey : cacheKey;
+
+          if (storageKey) {
+            fetchCache.set(storageKey, fetched, Date.now() + CACHE_STALE_RETENTION_MS);
+          }
         }
 
         return { document: fetched, cacheStatus: acquisitionStatus };
@@ -615,7 +674,7 @@ export async function executeWebFetch(
   const blocked = Boolean(document.extractionDiagnostics?.botWall);
 
   // Keep acquisition diagnostics, but never expose challenge prose, links, or continuation.
-  if (blocked)
+  if (blocked) {
     document = {
       ...document,
       markdown: "",
@@ -623,6 +682,7 @@ export async function executeWebFetch(
       links: undefined,
       fragmentOffsets: undefined,
     };
+  }
   const canonicalMarkdown = document.markdown;
 
   const surface =
@@ -638,7 +698,10 @@ export async function executeWebFetch(
     };
   }
 
-  const resolvedFragment = resolveFragmentOffset(document, params.url);
+  const fragmentSurface = surface && document.surfaceView?.fragmentSelected ? surface : undefined;
+  const resolvedFragment = fragmentSurface
+    ? { fragment: fragmentSurface.selected, offset: 0, endOffset: undefined }
+    : resolveFragmentOffset(document, params.url);
   const fragmentOffset = resolvedFragment.offset;
   const fragmentMatched = resolvedFragment.fragment !== undefined && fragmentOffset !== undefined;
 
@@ -673,7 +736,9 @@ export async function executeWebFetch(
   const startingOffset = explicitOffset ?? fragmentOffset ?? FETCH_DEFAULT_OFFSET;
 
   const useFragment =
-    fragmentOffset !== undefined && (explicitOffset === undefined || params.query !== undefined);
+    !fragmentSurface &&
+    fragmentOffset !== undefined &&
+    (explicitOffset === undefined || params.query !== undefined);
 
   const hasFragmentRange = useFragment && resolvedFragment.endOffset !== undefined;
 
@@ -791,7 +856,9 @@ export async function executeWebFetch(
               "",
             ]
           : []),
-        ...(fragmentMatched ? ["[Starting at the requested URL fragment.]", ""] : []),
+        ...(fragmentMatched && !fragmentSurface
+          ? ["[Starting at the requested URL fragment.]", ""]
+          : []),
         ...(focused
           ? [
               focused.details.matchedSections > 0
@@ -897,6 +964,7 @@ export async function executeWebFetch(
 
   // SAFETY: this DTO contains only bounded JSON data; serialization omits optional
   // undefined properties so the emitted value matches the declared output schema.
+  // oxlint-disable-next-line unicorn/prefer-structured-clone -- preserve output's JSON representation
   const structuredContent = JSON.parse(JSON.stringify(structured)) as NonNullable<
     AgentToolResult["structuredContent"]
   >;

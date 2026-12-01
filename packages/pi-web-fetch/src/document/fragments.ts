@@ -1,6 +1,6 @@
 import type { CompleteDocument } from "./content.ts";
 
-/** Removes a URL fragment before acquisition so fragment variants share cache entries. */
+/** Removes the client-side fragment before network acquisition. */
 export function urlWithoutFragment(rawUrl: string): string {
   try {
     const url = new URL(rawUrl);
@@ -33,32 +33,48 @@ function sourceOffset(markdown: string, lineNumber: number, columnNumber = 1): n
   return offset + Math.min(columnNumber - 1, lines[lineNumber - 1].length);
 }
 
+const SOURCE_LINE_ANCHOR = /^L(\d+)(?:C(\d+))?(?:-L?(\d+)(?:C(\d+))?)?$/i;
+
+/** Reads a URL fragment, retaining malformed percent escapes as literal text. */
+export function urlFragment(rawUrl: string): string | undefined {
+  let fragment: string;
+
+  try {
+    fragment = new URL(rawUrl).hash.slice(1);
+  } catch {
+    return undefined;
+  }
+
+  if (!fragment) return undefined;
+
+  try {
+    return decodeURIComponent(fragment);
+  } catch {
+    return fragment;
+  }
+}
+
+/** A bounded potential HTML tab ID, not a source line/range. */
+export function fragmentTabId(rawUrl: string): string | undefined {
+  const fragment = urlFragment(rawUrl);
+
+  return fragment && isFragmentTabId(fragment) ? fragment : undefined;
+}
+
+export function isFragmentTabId(fragment: string): boolean {
+  return /^[\w.:-]{1,80}$/u.test(fragment) && !SOURCE_LINE_ANCHOR.test(fragment);
+}
+
 /** Resolves heading and source-location URL fragments against a fetched document. */
 export function resolveFragmentOffset(
   document: CompleteDocument,
   rawUrl: string,
 ): ResolvedFragment {
-  let fragment: string | undefined;
-
-  try {
-    const hash = new URL(rawUrl).hash;
-
-    if (hash) {
-      const rawFragment = hash.slice(1);
-
-      try {
-        fragment = decodeURIComponent(rawFragment);
-      } catch {
-        fragment = rawFragment;
-      }
-    }
-  } catch {
-    return {};
-  }
+  const fragment = urlFragment(rawUrl);
 
   if (!fragment) return {};
 
-  const lineAnchor = /^L(\d+)(?:C(\d+))?(?:-L?(\d+)(?:C(\d+))?)?$/i.exec(fragment);
+  const lineAnchor = SOURCE_LINE_ANCHOR.exec(fragment);
 
   if (lineAnchor) {
     const [, firstLine, firstColumn, lastLine, lastColumn] = lineAnchor;

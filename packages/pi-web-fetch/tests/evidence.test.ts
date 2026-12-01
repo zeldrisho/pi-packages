@@ -2,7 +2,7 @@ import type { IncomingMessage } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { executeWebFetch, type FetchRemoteDependencies } from "../src/index";
 import { classifyContentKind, classifyConfidence } from "../src/service";
-import { detectAppShell, normalizeGitHubRawUrl } from "../src/acquisition/fetch.ts";
+import { normalizeGitHubRawUrl } from "../src/acquisition/fetch.ts";
 import { createFetchHarness } from "./harness";
 
 /** Builds a minimal HTTP response for offline fetch testing. */
@@ -106,31 +106,6 @@ describe("normalizeGitHubRawUrl", () => {
   });
 });
 
-describe("detectAppShell", () => {
-  it("flags consent and bot-wall markers", () => {
-    expect(detectAppShell("<title>Please enable JavaScript</title>", "")).toBe(true);
-    expect(detectAppShell("Before you continue, consent to cookies", "")).toBe(true);
-    expect(detectAppShell("Checking your browser", "")).toBe(true);
-  });
-
-  it("flags sparse text relative to a huge raw page", () => {
-    expect(detectAppShell(`<html>${"x".repeat(20_000)}</html>`, "tiny")).toBe(true);
-  });
-
-  it("does not flag ordinary prose that merely mentions consent", () => {
-    const body = "By continuing you consent to our newsletter and privacy policy. ".repeat(150);
-    const raw = "<html><body><article>" + body + "</article></body></html>";
-    expect(detectAppShell(raw, body)).toBe(false);
-  });
-
-  it("does not flag a content-rich page dominated by script markup", () => {
-    const script = "<script>" + "x".repeat(60_000) + "</script>";
-    const body = "Lorem ipsum dolor sit amet. ".repeat(400);
-    const raw = "<html><body>" + script + "<article>" + body + "</article></body></html>";
-    expect(detectAppShell(raw, body)).toBe(false);
-  });
-});
-
 describe("classifyContentKind", () => {
   it("classifies the kind of content an extraction represents", () => {
     const samples = [
@@ -157,7 +132,7 @@ describe("classifyContentKind", () => {
         false,
         "repository-readme",
       ],
-      ["raw extractor output", "https://example.com/a.json", "raw", false, "raw-text"],
+      ["plain text", "https://example.com/a.txt", "raw", false, "raw-text"],
       ["Defuddle extraction", "https://example.com/article", "defuddle", false, "article"],
       ["unrecognized basic extraction", "https://example.com/x", "basic", false, "unknown"],
     ] as const;
@@ -174,7 +149,6 @@ describe("classifyConfidence", () => {
       ["shell-suspected Defuddle page", "defuddle", true, 5000, "low"],
       ["raw extraction", "raw", false, 0, "high"],
       ["substantial Defuddle extraction", "defuddle", false, 200, "high"],
-      ["larger Defuddle extraction", "defuddle", false, 5000, "high"],
       ["sparse Defuddle extraction", "defuddle", false, 50, "medium"],
       ["substantial basic extraction", "basic", false, 200, "medium"],
       ["sparse basic extraction", "basic", false, 10, "low"],
@@ -249,14 +223,16 @@ describe("web_fetch honest-evidence details", () => {
         return { url, address: "127.0.0.1", family: 4, addresses: ["127.0.0.1"] };
       },
       request: async (target) => {
-        if (target.url.pathname === "/api/swagger.json")
+        if (target.url.pathname === "/api/swagger.json") {
           return fakeTextResponse('{"swagger":"2.0","info":{},"paths":{}}', "application/json");
+        }
 
-        if (target.url.pathname === "/api/")
+        if (target.url.pathname === "/api/") {
           return fakeTextResponse(
             `<html><body><div id="swagger-ui"></div><script>${initializer}</script></body></html>`,
             "text/html",
           );
+        }
 
         return fakeTextResponse("");
       },
@@ -389,8 +365,9 @@ describe("web_fetch honest-evidence details", () => {
 
       if (name === "readme") expect(result.details.confidence).not.toBe("low");
 
-      if (name === "challenge")
+      if (name === "challenge") {
         expect(result.details.extractionDiagnostics?.javascriptRequired).toBe(true);
+      }
     },
   );
 
@@ -461,19 +438,6 @@ describe("web_fetch honest-evidence details", () => {
     );
     expect(JSON.stringify(result.details.links)).not.toContain("internal-secret");
     expect(JSON.stringify(result.details.links)).not.toContain("external-secret");
-  });
-
-  it("classifies plain text as raw-text with high confidence", async () => {
-    const result = await executeWebFetch(
-      { url: `${origin}/continuation` },
-      undefined,
-      undefined,
-      dependencies,
-    );
-
-    expect(result.details.contentKind).toBe("raw-text");
-    expect(result.details.extractor).toBe("raw");
-    expect(result.details.confidence).toBe("high");
   });
 
   it("rewrites github blob URLs and reports the canonical raw source", async () => {

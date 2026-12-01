@@ -23,7 +23,7 @@ const model: Model<"openai-completions"> = {
   baseUrl: "https://provider.test/v1",
   input: ["text"],
   reasoning: false,
-  contextWindow: 64000,
+  contextWindow: 64_000,
   maxTokens: 8000,
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   compat: { supportsStore: false, supportsDeveloperRole: false, maxTokensField: "max_tokens" },
@@ -77,8 +77,8 @@ async function requestPayload(input: string | URL | Request, init?: RequestInit)
   // SAFETY: the native OpenAI implementation serializes this request as JSON.
   return (await new Request(input, init).json()) as {
     stream: boolean;
-    messages: Array<{ role: string; content: string }>;
-    tools: Array<{ function: { name: string } }>;
+    messages: { role: string; content: string }[];
+    tools: { function: { name: string } }[];
     tool_choice?: string;
     temperature?: number;
     metadata?: { preserved: boolean };

@@ -3,9 +3,11 @@ import type { ExtractedLinks, ExtractionDiagnostics } from "./evidence.ts";
 
 const CONTENT_LINE_BUDGET = Math.max(1, DEFAULT_MAX_LINES - 10);
 
-const CONTENT_BYTE_BUDGET = Math.max(1_024, DEFAULT_MAX_BYTES - 2_048);
+const CONTENT_BYTE_BUDGET = Math.max(1024, DEFAULT_MAX_BYTES - 2048);
 
 const encoder = new TextEncoder();
+
+export const MAX_CACHED_FRAGMENT_TABS = 128;
 
 /**
  * A complete fetched document with extracted content and metadata.
@@ -19,10 +21,14 @@ export interface CompleteDocument {
   /** Character offsets for document fragments, derived from HTML anchors/headings. */
   fragmentOffsets?: Record<string, number>;
   markdown: string;
+  /** Known tab IDs on the source HTML. Omitted when the inventory is unavailable. */
+  fragmentTabs?: string[];
   /** A URL-selected surface derived from the complete extracted page. */
   surfaceView?: {
     selected: string;
     omitted: number;
+    /** The URL fragment itself selected this view; no anchor slicing is needed. */
+    fragmentSelected?: true;
     markdown: string;
     fragmentOffsets?: Record<string, number>;
   };

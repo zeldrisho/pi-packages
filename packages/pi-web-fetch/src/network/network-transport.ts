@@ -6,7 +6,7 @@ import { formatSize } from "@earendil-works/pi-coding-agent";
 import type { ValidatedTarget } from "./network-policy.ts";
 
 /** Maximum size in bytes for raw HTTP response bodies. */
-export const FETCH_MAX_BYTES = 5 * 1_024 * 1_024;
+export const FETCH_MAX_BYTES = 5 * 1024 * 1024;
 
 /** Fixed User-Agent used for page requests and challenge solvers. */
 export const WEB_FETCH_USER_AGENT = "Mozilla/5.0 (compatible; PiWebFetch/1.0; +https://pi.dev)";
@@ -16,7 +16,7 @@ export const WEB_FETCH_USER_AGENT = "Mozilla/5.0 (compatible; PiWebFetch/1.0; +h
  * budget so the next validated address can be tried inside the overall
  * request timeout.
  */
-export const CONNECT_ATTEMPT_TIMEOUT_MS = 4_000;
+export const CONNECT_ATTEMPT_TIMEOUT_MS = 4000;
 
 const encoder = new TextEncoder();
 
@@ -195,6 +195,7 @@ export async function requestPinned(
     }
   }
 
+  // oxlint-disable-next-line typescript/only-throw-error -- propagate the last connection rejection unchanged
   throw lastError ?? new Error("web_fetch could not connect.");
 }
 
@@ -327,8 +328,9 @@ export function decompressResponse(
       else if (encoding === "br") bytes = brotliDecompressSync(bytes, options);
       else throw new Error(`unsupported content encoding: ${encoding}`);
     } catch (error) {
-      if (error instanceof Error && error.message.startsWith("unsupported content encoding:"))
+      if (error instanceof Error && error.message.startsWith("unsupported content encoding:")) {
         throw error;
+      }
 
       if (error instanceof Error && "code" in error && error.code === "ERR_BUFFER_TOO_LARGE") {
         throw new Error(
@@ -347,7 +349,7 @@ export function decodeResponse(bytes: Uint8Array, contentTypeHeader: string): st
   const charset = contentTypeHeader.match(/(?:^|;)\s*charset\s*=\s*["']?([^;"'\s]+)/i)?.[1];
 
   try {
-    return new TextDecoder(charset || "utf-8").decode(bytes);
+    return new TextDecoder(charset || "utf8").decode(bytes);
   } catch {
     return new TextDecoder("utf-8").decode(bytes);
   }

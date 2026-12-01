@@ -13,8 +13,14 @@ import {
 import { requestPinned, type FetchRemoteDependencies } from "../src/index.ts";
 
 /** Starts a loopback HTTP server and returns its base URL and cleanup function. */
-async function listen(handler: RequestListener) {
-  const server = createServer(handler);
+async function listen(handler: (...args: Parameters<RequestListener>) => Promise<void>) {
+  const server = createServer((request, response) => {
+    handler(request, response).catch((error: unknown) => {
+      response.destroy(
+        error instanceof Error ? error : new Error("Fixture request failed", { cause: error }),
+      );
+    });
+  });
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -28,7 +34,9 @@ async function listen(handler: RequestListener) {
     url: `http://127.0.0.1:${address.port}`,
     async close() {
       server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
     },
   };
 }
@@ -193,8 +201,8 @@ describe("native AWS WAF helpers", () => {
 
   it("returns the requested zeroed bandwidth payload", () => {
     for (const [difficulty, size] of [
-      [0, 1_024],
-      [1, 1_024],
+      [0, 1024],
+      [1, 1024],
       [2, 10_240],
       [3, 102_400],
       [4, 1_048_576],

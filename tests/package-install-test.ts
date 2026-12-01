@@ -15,35 +15,27 @@ const packageDirectories = (await readdir(packagesDirectory, { withFileTypes: tr
   )
   .map((entry) => join(packagesDirectory, entry.name));
 
-const temporaryDirectory = await mkdtemp(join(tmpdir(), "pi-package-smoke-"));
+const temporaryDirectory = await mkdtemp(join(tmpdir(), "pi-package-test-"));
 
 const tarballDirectory = join(temporaryDirectory, "tarballs");
 
 const fixtureDirectory = join(temporaryDirectory, "fixture");
 
-const piEcosystemDependencies = [
+const fixtureDependencies = [
   "@earendil-works/pi-ai",
   "@earendil-works/pi-coding-agent",
   "@earendil-works/pi-tui",
+  "typebox",
 ] as const;
 
-const smokeDependencies = [...piEcosystemDependencies, "typebox"] as const;
-
 /**
- * Resolves the dependency version used by the smoke-test fixture.
+ * Resolves the dependency version used by the package test fixture.
  *
  * @param packageName - The dependency package name
- * @returns The dependency version, or `latest` for configured Pi ecosystem dependencies
+ * @returns The installed dependency version
  * @throws If a package manifest cannot be read or no valid installed version is found
  */
-async function smokeDependencyVersion(packageName: string): Promise<string> {
-  if (
-    process.env.PI_SMOKE_DEPENDENCIES === "latest" &&
-    piEcosystemDependencies.some((dependency) => dependency === packageName)
-  ) {
-    return "latest";
-  }
-
+async function fixtureDependencyVersion(packageName: string): Promise<string> {
   for (const packageDirectory of packageDirectories) {
     try {
       const manifestPath = join(
@@ -143,15 +135,15 @@ try {
     packageNames.push(manifest.name);
   }
 
-  for (const packageName of smokeDependencies) {
-    dependencies[packageName] = await smokeDependencyVersion(packageName);
+  for (const packageName of fixtureDependencies) {
+    dependencies[packageName] = await fixtureDependencyVersion(packageName);
   }
 
   await writeFile(
     join(fixtureDirectory, "package.json"),
     `${JSON.stringify(
       {
-        name: "pi-package-smoke-fixture",
+        name: "pi-package-test-fixture",
         private: true,
         type: "module",
         dependencies,
@@ -172,13 +164,13 @@ export default function (pi) {
 `,
   );
   await writeFile(
-    join(fixtureDirectory, "smoke.ts"),
+    join(fixtureDirectory, "verify-install.ts"),
     `import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { syncBuiltinESMExports } from "node:module";
 import { mock } from "node:test";
-import { discoverAndLoadExtensions } from "@earendil-works/pi-coding-agent";
+import { DefaultResourceLoader, discoverAndLoadExtensions, SettingsManager } from "@earendil-works/pi-coding-agent";
 import childProcess from "node:child_process";
 
 const processMethods = ["spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork"];
@@ -188,6 +180,24 @@ process.env.PI_CODING_AGENT_DIR = agentDirectory;
 for (const packageName of packageNames) {
   const packageDirectory = join(process.cwd(), "node_modules", ...packageName.split("/"));
   const manifest = JSON.parse(await readFile(join(packageDirectory, "package.json"), "utf8"));
+  if (packageName === "@zeldrisho/pi-init") {
+    const loader = new DefaultResourceLoader({
+      cwd: process.cwd(),
+      agentDir: agentDirectory,
+      settingsManager: SettingsManager.inMemory({ packages: [packageDirectory] }),
+      noExtensions: true,
+      noSkills: true,
+      noThemes: true,
+      noContextFiles: true,
+    });
+    await loader.reload();
+    const { prompts, diagnostics } = loader.getPrompts();
+    assert.deepEqual(diagnostics, []);
+    assert.deepEqual(prompts.map(({ name }) => name), ["init"]);
+    assert.equal(prompts[0].filePath, join(packageDirectory, "prompts", "init.md"));
+    assert.ok(prompts[0].content.includes("If it does, do not overwrite or modify it."));
+    continue;
+  }
   if (Array.isArray(manifest.pi?.themes)) {
     if (JSON.stringify(manifest.pi.themes) !== JSON.stringify(["./themes"])) {
       throw new Error(\`Invalid Pi theme manifest for \${packageName}\`);
@@ -257,8 +267,8 @@ async function checkExtension(packageName: string, extensionPath: string) {
   );
 
   run("vp", ["install", "--ignore-scripts", "--shamefully-hoist"], fixtureDirectory);
-  run("vp", ["exec", "node", "smoke.ts"], fixtureDirectory);
-  console.log(`Smoke-tested ${packageNames.length} packed Pi packages.`);
+  run("vp", ["exec", "node", "verify-install.ts"], fixtureDirectory);
+  console.log(`Verified ${packageNames.length} packed Pi packages.`);
 } finally {
   await rm(temporaryDirectory, { recursive: true, force: true });
 }

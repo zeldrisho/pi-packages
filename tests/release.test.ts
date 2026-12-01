@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 import { createReleaseAutomation, runReleaseCli, type PackageInfo } from "../scripts/release.ts";
 
 const temporaryDirectories: string[] = [];
@@ -29,7 +29,7 @@ afterEach(async () => {
 });
 
 describe("tag resolution", () => {
-  it("discovers package metadata and resolves it by component tag", async () => {
+  it("resolves release tags only for known packages at the manifest version", async () => {
     const root = await createPackageFixture("1.2.3");
     const automation = createReleaseAutomation({ root });
 
@@ -46,14 +46,9 @@ describe("tag resolution", () => {
 
     await expect(automation.packageCatalog()).resolves.toEqual([alpha]);
     await expect(automation.resolvePackageByTag("alpha-v1.2.3")).resolves.toEqual(alpha);
-  });
-
-  it("rejects tags that do not identify a package at its manifest version", async () => {
-    const root = await createPackageFixture();
-    const automation = createReleaseAutomation({ root });
 
     const samples = [
-      ["alpha-v1.0.1", "does not match @zeldrisho/alpha manifest version 1.0.0"],
+      ["alpha-v1.0.1", "does not match @zeldrisho/alpha manifest version 1.2.3"],
       ["missing-v1.0.0", "No package matches the tag"],
       ["alpha-not-semver", "does not match <package>-v<version>"],
     ] as const;
@@ -65,7 +60,7 @@ describe("tag resolution", () => {
 });
 
 describe("release notes extraction", () => {
-  it("requires a known package path and a changelog entry for its version", async () => {
+  it("writes only the matching version section for a known package", async () => {
     const root = await createPackageFixture();
     const automation = createReleaseAutomation({ root });
     const notesPath = join(root, "notes.md");
@@ -76,16 +71,11 @@ describe("release notes extraction", () => {
     await expect
       .soft(automation.writeReleaseNotes("packages/alpha", notesPath))
       .rejects.toThrow("Changelog does not contain @zeldrisho/alpha@1.0.0");
-  });
 
-  it("extracts the version section from the changelog", async () => {
-    const root = await createPackageFixture();
     await writeFile(
       join(root, "packages/alpha/CHANGELOG.md"),
       "# Changelog\n\n## 1.0.0 (2026-08-05)\n\n* Initial release\n\n## 0.0.1\n\n* Bootstrap\n",
     );
-    const automation = createReleaseAutomation({ root });
-    const notesPath = join(root, "notes.md");
     await automation.writeReleaseNotes("packages/alpha", notesPath);
     const notes = await readFile(notesPath, "utf8");
     expect(notes).toContain("## 1.0.0");
@@ -107,46 +97,29 @@ describe("release notes extraction", () => {
 });
 
 describe("release CLI", () => {
-  it("loads with Node's native TypeScript support", () => {
-    expect(() =>
-      execFileSync(
-        process.execPath,
-        ["--input-type=module", "--eval", "await import('./scripts/release.ts')"],
-        { cwd: process.cwd() },
-      ),
-    ).not.toThrow();
-  });
+  it("prints the tagged package and writes its release notes under native Node", async () => {
+    const root = await createPackageFixture();
+    await mkdir(join(root, "scripts"));
+    await copyFile(
+      new URL("../scripts/release.ts", import.meta.url),
+      join(root, "scripts/release.ts"),
+    );
+    const notes = "## 1.0.0\n\n* Initial release\n";
+    await writeFile(join(root, "packages/alpha/CHANGELOG.md"), `# Changelog\n\n${notes}`);
 
-  function fakeAutomation() {
-    const resolvePackageByTag = vi.fn().mockResolvedValue({ path: "packages/alpha" });
-    const writeReleaseNotes = vi.fn();
+    const run = (...args: string[]): string =>
+      execFileSync(process.execPath, ["scripts/release.ts", ...args], {
+        cwd: root,
+        encoding: "utf8",
+      });
 
-    return {
-      automation: {
-        packageCatalog: vi.fn(),
-        resolvePackageByTag,
-        writeReleaseNotes,
-      },
-      resolvePackageByTag,
-      writeReleaseNotes,
-    };
-  }
-
-  it("dispatches the package and notes commands to release automation", async () => {
-    const fake = fakeAutomation();
-
-    await expect
-      .soft(runReleaseCli(["package", "alpha-v1.0.0"], fake.automation), "package command")
-      .resolves.toBeUndefined();
-    expect.soft(fake.resolvePackageByTag).toHaveBeenCalledWith("alpha-v1.0.0");
-
-    await expect
-      .soft(
-        runReleaseCli(["notes", "packages/alpha", "notes.md"], fake.automation),
-        "notes command",
-      )
-      .resolves.toBeUndefined();
-    expect.soft(fake.writeReleaseNotes).toHaveBeenCalledWith("packages/alpha", "notes.md");
+    expect(JSON.parse(run("package", "alpha-v1.0.0"))).toMatchObject({
+      name: "@zeldrisho/alpha",
+      path: "packages/alpha",
+      tag: "alpha-v1.0.0",
+    });
+    run("notes", "packages/alpha", "notes.md");
+    expect(await readFile(join(root, "notes.md"), "utf8")).toBe(notes);
   });
 
   it("rejects missing arguments and unknown commands", async () => {
@@ -154,12 +127,10 @@ describe("release CLI", () => {
       [["package"], "A tag is required"],
       [["notes", "packages/alpha"], "A package path and output path are required"],
       [["unknown"], "Usage:"],
-    ] satisfies Array<[string[], string]>;
+    ] satisfies [string[], string][];
 
     for (const [args, message] of samples) {
-      await expect
-        .soft(runReleaseCli(args, fakeAutomation().automation), args.join(" "))
-        .rejects.toThrow(message);
+      await expect.soft(runReleaseCli(args), args.join(" ")).rejects.toThrow(message);
     }
   });
 });

@@ -43,7 +43,7 @@ describe("acquisition admission", () => {
     const controller = new AbortController();
 
     const dependencies = {
-      timeoutMs: 5_000,
+      timeoutMs: 5000,
       validateUrl: async (value: string | URL) => ({
         url: value instanceof URL ? value : new URL(value),
         address: "127.0.0.1",
@@ -55,7 +55,7 @@ describe("acquisition admission", () => {
       fetchRemoteContent(
         `http://127.0.0.1:${port}/${index}`,
         0,
-        6_000,
+        6000,
         controller.signal,
         dependencies,
       ),
@@ -65,7 +65,7 @@ describe("acquisition admission", () => {
 
     try {
       await vi.waitFor(() => expect(responses).toHaveLength(16));
-      responses[0]!.end("done");
+      responses[0].end("done");
       await vi.waitFor(() => expect(responses).toHaveLength(17));
       responses.slice(1).forEach((response) => response.end("done"));
       expect(await results).toHaveLength(17);
@@ -73,7 +73,9 @@ describe("acquisition admission", () => {
       controller.abort();
       await results.catch(() => {});
       server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
     }
   });
 

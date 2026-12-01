@@ -93,7 +93,7 @@ const IMPLIED_END_TAGS = new Map<string, ReadonlySet<string>>([
   ["rp", new Set(["rt", "rp"])],
   ["tbody", new Set(["thead", "tbody"])],
   ["tfoot", new Set(["thead", "tbody"])],
-] satisfies Array<[string, ReadonlySet<string>]>);
+] satisfies [string, ReadonlySet<string>][]);
 
 /**
  * Elements that open foreign content, where self-closing syntax is honored.
@@ -125,8 +125,9 @@ function findRawTextEnd(html: string, name: string, from: number): number {
   while (candidate !== -1) {
     const boundary = html[candidate + prefix.length];
 
-    if (boundary === undefined || boundary === ">" || boundary === "/" || /\s/u.test(boundary))
+    if (boundary === undefined || boundary === ">" || boundary === "/" || /\s/u.test(boundary)) {
       return candidate;
+    }
 
     candidate = html.indexOf(prefix, candidate + prefix.length);
   }
@@ -147,7 +148,7 @@ function findRawTextEnd(html: string, name: string, from: number): number {
  */
 export function exceedsConversionDepth(html: string): boolean {
   // Preserve code-unit positions when normalizing ASCII tag names.
-  const lower = html.replace(/[A-Z]+/g, (match) => match.toLowerCase());
+  const lower = html.replaceAll(/[A-Z]+/g, (match) => match.toLowerCase());
   const stack: string[] = [];
   // htmlparser2 keeps this flag in parallel with its element stack. Integration points
   // push HTML mode even under SVG or MathML; this must happen before self-closing checks.

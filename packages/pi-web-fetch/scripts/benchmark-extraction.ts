@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
 import { readFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { Type, type Static } from "typebox";
 import { Parse } from "typebox/value";
 import { fetchCompleteDocument } from "../src/acquisition/fetch.ts";
@@ -38,7 +38,7 @@ interface BenchmarkOptions {
   timeoutMs: number;
 }
 
-const scriptDirectory = dirname(fileURLToPath(import.meta.url));
+const scriptDirectory = import.meta.dirname;
 
 const defaultCorpusPath = resolve(scriptDirectory, "extraction-corpus.json");
 
@@ -139,7 +139,7 @@ async function benchmarkEntry(entry: CorpusEntry, timeoutMs: number): Promise<Be
       latencyMs: Math.round(performance.now() - startedAt),
       missingMarkers,
     };
-  } catch (cause) {
+  } catch (error) {
     return {
       name: entry.name,
       category: entry.category,
@@ -148,7 +148,7 @@ async function benchmarkEntry(entry: CorpusEntry, timeoutMs: number): Promise<Be
       characterCount: 0,
       latencyMs: Math.round(performance.now() - startedAt),
       missingMarkers: entry.requiredMarkers,
-      error: cause instanceof Error ? cause.message : String(cause),
+      error: error instanceof Error ? error.message : String(error),
     };
   }
 }
@@ -201,9 +201,9 @@ async function main(): Promise<void> {
     printResults(results, options.json);
 
     if (results.some((result) => !result.passed)) process.exitCode = 1;
-  } catch (cause) {
+  } catch (error) {
     process.stderr.write(
-      `${cause instanceof Error ? cause.message : String(cause)}\n\n${usage()}\n`,
+      `${error instanceof Error ? error.message : String(error)}\n\n${usage()}\n`,
     );
     process.exitCode = 1;
   }

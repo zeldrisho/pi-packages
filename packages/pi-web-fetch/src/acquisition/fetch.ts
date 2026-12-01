@@ -64,8 +64,9 @@ export function npmRegistryFallbackUrl(rawUrl: string): string | undefined {
 
     const segments = url.pathname.split("/").filter(Boolean);
 
-    if (segments[0] !== "package" || (segments.length !== 2 && segments.length !== 3))
+    if (segments[0] !== "package" || (segments.length !== 2 && segments.length !== 3)) {
       return undefined;
+    }
 
     const name = segments.length === 3 ? `${segments[1]}/${segments[2]}` : segments[1];
 
@@ -144,13 +145,13 @@ function normalizeContentType(header: string): string | undefined {
 }
 
 /** Content types other than `text/*` that web_fetch extracts. */
-const ALLOWED_CONTENT_TYPES = [
+const ALLOWED_CONTENT_TYPES = new Set([
   "application/json",
   "application/markdown",
   "application/x-markdown",
   "application/xml",
   "application/xhtml+xml",
-];
+]);
 
 /** A response body decoded once so challenge detection and extraction share it. */
 interface DecodedBody {
@@ -183,7 +184,7 @@ const TEXT_DOCUMENT_PATH_PATTERN = /\.(?:md|markdown|mdx|txt)$/i;
 function isAllowedContentType(value: string | undefined, pathname: string): value is string {
   if (value === undefined) return false;
 
-  if (value.startsWith("text/") || ALLOWED_CONTENT_TYPES.includes(value)) return true;
+  if (value.startsWith("text/") || ALLOWED_CONTENT_TYPES.has(value)) return true;
 
   return value === "application/octet-stream" && TEXT_DOCUMENT_PATH_PATTERN.test(pathname);
 }
@@ -281,8 +282,9 @@ async function documentFromDecoded(
 ): Promise<CompleteDocument> {
   const { raw, contentType, contentTypeHeader } = body;
 
-  if (!raw.trim() && !allowEmptyContent)
+  if (!raw.trim() && !allowEmptyContent) {
     throw new Error("web_fetch: Page has no extractable content.");
+  }
 
   const linkHints = parseLinkHeaderForAgentHints(
     responseHeader(response, "link") ?? "",
@@ -292,6 +294,7 @@ async function documentFromDecoded(
   let markdown: string;
   let title: string | undefined;
   let fragmentOffsets: Record<string, number> | undefined;
+  let fragmentTabs: string[] | undefined;
   let surfaceView: CompleteDocument["surfaceView"];
   let extractor: CompleteDocument["extractor"] = "raw";
   let describedBy: string | undefined = linkHints.describedBy;
@@ -306,6 +309,7 @@ async function documentFromDecoded(
     markdown = extracted.markdown;
     title = extracted.title;
     fragmentOffsets = extracted.fragmentOffsets;
+    fragmentTabs = extracted.fragmentTabs;
     surfaceView = extracted.surfaceView;
     extractor = extracted.extractor;
     githubReadme = extracted.githubReadme === true;
@@ -372,8 +376,9 @@ async function documentFromDecoded(
           !candidate.username &&
           !candidate.password &&
           !candidate.hash
-        )
+        ) {
           swaggerSpecUrl = candidate.href;
+        }
       } catch {
         // Ignore malformed advertisements.
       }
@@ -419,6 +424,7 @@ async function documentFromDecoded(
     contentType,
     markdown,
     fragmentOffsets,
+    fragmentTabs,
     surfaceView,
     title,
     extractor,
@@ -542,8 +548,9 @@ async function documentFromAcquisition(
             signal,
           });
         } catch (error) {
-          if (signal.aborted || (error instanceof Error && error.name === "AbortError"))
+          if (signal.aborted || (error instanceof Error && error.name === "AbortError")) {
             throw error;
+          }
 
           return documentFromDecoded(
             target,
@@ -700,8 +707,9 @@ async function fetchDocument(
 
   if (cached?.validators?.etag) conditionalHeaders["If-None-Match"] = cached.validators.etag;
 
-  if (cached?.validators?.lastModified)
+  if (cached?.validators?.lastModified) {
     conditionalHeaders["If-Modified-Since"] = cached.validators.lastModified;
+  }
 
   // Cookies live only for this acquisition; challenge handshakes never persist or
   // cross into another fetch.
@@ -885,7 +893,7 @@ async function fetchDocument(
 
           const markdown = extractRedditFeed(body.raw, feedUrl);
 
-          if (markdown)
+          if (markdown) {
             return {
               document: {
                 url: document.url,
@@ -897,6 +905,7 @@ async function fetchDocument(
               },
               revalidated: false,
             };
+          }
         } else feed.response.destroy();
       } catch (error) {
         if (controller.signal.aborted) throw error;

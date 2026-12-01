@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.3] - 2026-12-01
+
+### Security
+
+- Create private cache temporary files exclusively so a write cannot overwrite or remove an existing temporary file.
+
 ## [0.15.2] - 2026-11-20
 
 ### Changed
@@ -231,7 +237,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add bounded Brave web search ([cbc9491](https://github.com/zeldrisho/pi-packages/commit/cbc9491dce36555ab91b6bef203ec8b380596a89))
 
-[Unreleased]: https://github.com/zeldrisho/pi-packages/compare/pi-web-search-v0.15.2...HEAD
+[Unreleased]: https://github.com/zeldrisho/pi-packages/compare/pi-web-search-v0.15.3...HEAD
+[0.15.3]: https://github.com/zeldrisho/pi-packages/compare/pi-web-search-v0.15.2...pi-web-search-v0.15.3
 [0.15.2]: https://github.com/zeldrisho/pi-packages/compare/pi-web-search-v0.15.1...pi-web-search-v0.15.2
 [0.15.1]: https://github.com/zeldrisho/pi-packages/compare/pi-web-search-v0.15.0...pi-web-search-v0.15.1
 [0.15.0]: https://github.com/zeldrisho/pi-packages/compare/pi-web-search-v0.14.6...pi-web-search-v0.15.0
