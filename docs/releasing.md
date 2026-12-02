@@ -32,10 +32,11 @@ GitHub release, npm version, provenance, and tarball contents. The workflow is
 safe to retry after partial completion: it checks the exact npm version and
 publishes only on a confirmed `404`. Before creating or verifying the GitHub
 release, it checks that the registry name, version, and tarball integrity match
-what the workflow packed. The workflow backs off on `404` for about four minutes
-after publishing and stops on other registry errors. If an existing GitHub release is found, it
-must match the tag, commit, and expected title. Published versions are immutable,
-so investigate any mismatch rather than attempting to overwrite or republish them.
+what the workflow packed. After publishing, the workflow backs off for about four
+minutes on `404` or request timeouts, and stops on other registry errors. If an
+existing GitHub release is found, it must match the tag, commit, and expected
+title. Published versions are immutable, so investigate any mismatch rather than
+attempting to overwrite or republish them.
 
 The tag name and manifest version must match. Publishing is automatic: the `publish` environment currently has no manual approval, so verify the package and version before pushing the tag. `scripts/release.ts notes <package> <file>` extracts the released changelog section for the release notes.
 

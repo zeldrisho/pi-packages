@@ -90,9 +90,12 @@ function parseOverrides(yaml: string): Map<string, string> {
     }
 
     if (/^\S/.test(line)) break;
-    const match = line.match(/^ {2}([A-Za-z0-9@._/*-]+):\s*(?:"([^"]*)"|(\S+))?/);
-
-    if (match) overrides.set(match[1], match[2] ?? match[3] ?? "");
+    if (/^\s*(?:#|$)/.test(line)) continue;
+    const match = line.match(
+      /^ {2}(["']?)([A-Za-z0-9@._/*>-]+)\1:\s*(?:"([^"]*)"|'([^']*)'|(\S+))/,
+    );
+    if (!match) fail(`unsupported workspace override: ${line.trim()}`);
+    overrides.set(match[2], match[3] ?? match[4] ?? match[5]);
   }
 
   return overrides;
@@ -105,6 +108,56 @@ function resolvedVersions(lockfile: string, name: string): string[] {
     lockfile.match(new RegExp(`${escapedName}@\\d+\\.\\d+\\.\\d+[^\\s:()'"]*`, "g")) ?? [];
 
   return occurrences.map((occurrence) => occurrence.slice(name.length + 1));
+}
+
+/** Reads the direct child resolution from each matching parent snapshot. */
+function resolvedChildVersions(lockfile: string, parent: string, child: string): string[] {
+  // pnpm can embed earlier snapshots for its package-manager dependencies.
+  const snapshots =
+    lockfile
+      .replaceAll("\r\n", "\n")
+      .split(/^snapshots:[ \t]*$/m)
+      .slice(1)
+      .at(-1) ?? "";
+  const versions: string[] = [];
+
+  for (const block of snapshots.split(/\n {2}(?=\S)/)) {
+    const [key, ...lines] = block.split("\n");
+    if (!key.replace(/^["']/, "").startsWith(`${parent}@`)) continue;
+
+    for (const line of lines) {
+      const match = line.match(/^ {6}(["']?)([^\s:"']+)\1: (\S+)$/);
+      if (match?.[2] === child) versions.push(match[3]);
+    }
+  }
+
+  return versions;
+}
+
+function checkOverrides(workspace: string, lockfile: string): void {
+  for (const [selector, version] of parseOverrides(workspace)) {
+    if (version === "catalog:") continue;
+    const scoped = selector.match(/^([^>]+)>(.+)@\d+\.\d+\.\d+$/);
+    const patchLine = selector.match(/^(.*)@(\d+\.\d+\.)x$/);
+    const resolved = scoped
+      ? resolvedChildVersions(lockfile, scoped[1], scoped[2])
+      : resolvedVersions(lockfile, patchLine?.[1] ?? selector);
+
+    if (!resolved.includes(version)) {
+      fail(
+        `${selector} is overridden to ${version} but that version is absent from its lockfile resolutions; update the lockfile or remove the override`,
+      );
+    }
+
+    for (const actual of resolved) {
+      if (patchLine && !actual.startsWith(patchLine[2])) continue;
+      if (actual !== version) {
+        fail(
+          `${selector} is overridden to ${version} but the lockfile resolves ${actual}; update the lockfile or remove the override`,
+        );
+      }
+    }
+  }
 }
 
 /**
@@ -260,27 +313,31 @@ describe("repository contracts", () => {
     expect(resolvedVersions(fixture, "absent")).toEqual([]);
   });
 
+  it("checks a quoted, parent-qualified override against that parent's resolution", () => {
+    const selector = "@earendil-works/pi-coding-agent>minimatch@11.0.3";
+    const workspace = `overrides:\n  "${selector}": "11.0.9"\n`;
+    const lock = (version: string) => `snapshots:
+  '@pnpm/exe@12.23.0': {}
+lockfileVersion: '9.0'
+snapshots:
+  '@earendil-works/pi-coding-agent@1.6.0(ws@8.22.0)':
+    dependencies:
+      minimatch: ${version}
+  other-parent@1.0.0:
+    dependencies:
+      minimatch: 11.0.9
+`;
+
+    expect(parseOverrides(workspace).get(selector)).toBe("11.0.9");
+    expect(() => checkOverrides(workspace, lock("11.0.9"))).not.toThrow();
+    expect(() => checkOverrides(workspace, lock("11.0.3"))).toThrow(selector);
+    expect(() =>
+      checkOverrides(workspace, lock("11.0.9").replace("      minimatch: 11.0.9\n", "")),
+    ).toThrow(selector);
+  });
+
   it("workspace overrides match the lockfile", () => {
-    for (const [selector, version] of parseOverrides(workspace)) {
-      if (version === "catalog:") continue;
-      const patchLine = selector.match(/^(.*)@(\d+\.\d+\.)x$/);
-      const resolved = resolvedVersions(lockfile, patchLine?.[1] ?? selector);
-
-      if (!resolved.includes(version)) {
-        fail(
-          `${selector} is overridden to ${version} but that version is absent from the lockfile; update the lockfile or remove the override`,
-        );
-      }
-
-      for (const resolvedVersion of resolved) {
-        if (patchLine && !resolvedVersion.startsWith(patchLine[2])) continue;
-        if (resolvedVersion !== version) {
-          fail(
-            `${selector} is overridden to ${version} but the lockfile resolves ${resolvedVersion}; update the lockfile or remove the override`,
-          );
-        }
-      }
-    }
+    checkOverrides(workspace, lockfile);
   });
 
   it("workspace catalog covers every catalog reference", async () => {

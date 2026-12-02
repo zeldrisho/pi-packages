@@ -115,10 +115,15 @@ jobs:
             # Check immediately, then back off for about four minutes.
             for delay in 0 5 10 20 30 30 30 30 30 30 30; do
               if (( delay > 0 )); then sleep "$delay"; fi
-              status="$(curl --silent --show-error --max-time 10 --header 'Cache-Control: no-cache' --output "$RUNNER_TEMP/registry.json" --write-out '%{http_code}' "$registry_url")"
+              status="$(curl --silent --show-error --max-time 10 --header 'Cache-Control: no-cache' --output "$RUNNER_TEMP/registry.json" --write-out '%{http_code}' "$registry_url")" || {
+                curl_status=$?
+                if (( curl_status != 28 )); then exit "$curl_status"; fi
+                status=timeout
+              }
               case "$status" in
                 200) break ;;
                 404) echo "Waiting for $PACKAGE_NAME@$PACKAGE_VERSION to become visible on npm (HTTP 404)." ;;
+                timeout) echo "npm registry request timed out; retrying visibility check." ;;
                 *) echo "Unexpected npm registry response: HTTP $status" >&2; exit 1 ;;
               esac
             done

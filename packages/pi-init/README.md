@@ -17,7 +17,7 @@ Run `/init` from your repository root. The prompt asks the model to leave an exi
 
 ## Attribution
 
-The [OpenAI Codex `/init` prompt](https://github.com/openai/codex/blob/516f2780fd227a80cd9fe89488f5039245090b71/codex-rs/tui/assets/prompt_for_init_command.md) is unchanged except for added Pi metadata.
+The [OpenAI Codex `/init` prompt](https://github.com/openai/codex/blob/516f2780fd227a80cd9fe89488f5039245090b71/codex-rs/tui/assets/prompt_for_init_command.md) (Copyright 2025 OpenAI) is unchanged except for added Pi metadata.
 
 ## Uninstall
 
