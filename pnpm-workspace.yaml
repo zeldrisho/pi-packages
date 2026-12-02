@@ -6,6 +6,9 @@ catalogMode: prefer
 # Delay newly published dependencies long enough for ecosystem review and block
 # less trustworthy resolution paths or provenance downgrades.
 minimumReleaseAge: 10080
+minimumReleaseAgeExclude:
+  # Urgent Windows security fix; remove after 2026-12-06 03:57:01 UTC.
+  - cross-spawn@7.1.2
 trustPolicy: no-downgrade
 trustPolicyExclude:
   # pnpm ranks the staged tsrs bootstrap above subsequent OIDC releases.
@@ -37,6 +40,12 @@ overrides:
   # condition on every catalog or lockfile bump and drop the override in the
   # same change. tests/repository-contract.test.ts fails when an overridden
   # package disappears from the dependency graph.
+  # GHSA-ghv9-86vm-4v8m: remove once Pi's coding agent and MCP dependencies
+  # both resolve to patched cross-spawn versions without this override.
+  cross-spawn@7.0.x: "7.1.2"
+  # GHSA-cf2h-pxjq-68xw / GHSA-hqmv-qgp3-jx75: remove once Pi's coding
+  # agent pins minimatch 11.0.8 or a newer patched version.
+  "@earendil-works/pi-coding-agent>minimatch@11.0.3": "11.0.9"
   vite@*: "catalog:"
   vitest@*: "catalog:"
 

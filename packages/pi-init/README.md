@@ -4,8 +4,6 @@ Pi prompt template that adds `/init` to generate an `AGENTS.md` contributor guid
 
 ## Install
 
-The first npm release is pending. After `0.1.0` is published, install with:
-
 ```bash
 pi install npm:@zeldrisho/pi-init
 
@@ -32,4 +30,4 @@ pi remove -l npm:@zeldrisho/pi-init
 
 ## License
 
-[Apache-2.0](LICENSE).
+[Apache-2.0](LICENSE)
