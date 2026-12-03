@@ -24,7 +24,9 @@ The example loads the local `pi-catppuccin` theme explicitly. The theme affects 
 
 `--no-extensions` blocks discovered extensions, while each `-e` loads the named local package. `--no-context-files` prevents repository `AGENTS.md` files and similar context from changing the test. Use the temporary `XDG_CACHE_HOME` so stale persistent cache entries cannot mask a failure. Built-in tools remain available. If testing Gate, its existing configuration still applies; inspect or isolate it before running.
 
-Web search requires `BRAVE_SEARCH_API_KEY` in the environment. Never put credentials in the prompt, committed files, or captured output.
+Web search requires `BRAVE_SEARCH_API_KEY`. Never put credentials in the prompt, committed files, or captured output.
+
+If you manage Brave keys with [Varlock](https://varlock.dev/guides/ai-tools/#ai-cli-tool-guides), replace `pi` in the launch command with `varlock run -p "$HOME/.config/varlock/pi/" --inject vars -- pi`, adjusting the path to your personal Varlock config directory. Keep that config outside the checkout. Redaction is not isolation: Pi, its extensions, and child processes can read injected keys.
 
 ## Choose a model
 
