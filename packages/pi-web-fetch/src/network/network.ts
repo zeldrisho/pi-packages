@@ -13,4 +13,7 @@ export {
   readResponseBytes,
   requestPinned,
   responseHeader,
+  type FetchResponse,
+  type RequestPinnedOptions,
+  type RequestTransport,
 } from "./network-transport.ts";

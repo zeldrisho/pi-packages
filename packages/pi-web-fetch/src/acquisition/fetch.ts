@@ -1,4 +1,3 @@
-import type { IncomingMessage } from "node:http";
 import { parseHTML } from "linkedom";
 import { acquisitionAdmission } from "./admission.ts";
 import {
@@ -53,6 +52,7 @@ import {
   readResponseBytes,
   responseHeader,
   responseHeaderValues,
+  type FetchResponse,
 } from "../network/network-transport.ts";
 
 /** Maps challenged npm package pages to the public registry endpoint. */
@@ -161,7 +161,7 @@ interface DecodedBody {
 }
 
 /** Returns the combined Content-Type header value, defaulting to plain text. */
-function responseContentTypeHeader(response: IncomingMessage): string {
+function responseContentTypeHeader(response: FetchResponse): string {
   return responseHeaderValues(response, "content-type").join(", ") || "text/plain";
 }
 
@@ -203,7 +203,7 @@ export class ChallengeBlockedError extends Error {
 }
 
 /** Throws the established error for a response whose status is not successful. */
-function assertSuccessfulResponse(response: IncomingMessage): void {
+function assertSuccessfulResponse(response: FetchResponse): void {
   const status = response.statusCode ?? 0;
 
   if (isAwsWafChallengeResponse(response)) {
@@ -244,7 +244,7 @@ function assertSuccessfulResponse(response: IncomingMessage): void {
  *   and decompression errors propagate
  */
 async function decodeResponseBody(
-  response: IncomingMessage,
+  response: FetchResponse,
   signal: AbortSignal,
   contentTypeHeader: string,
   contentType: string,
@@ -274,7 +274,7 @@ async function decodeResponseBody(
  */
 async function documentFromDecoded(
   target: ValidatedTarget,
-  response: IncomingMessage,
+  response: FetchResponse,
   body: DecodedBody,
   signal: AbortSignal,
   extractHtml: typeof extractHtmlToMarkdown,
@@ -458,7 +458,7 @@ async function documentFromDecoded(
  */
 async function documentFromResponse(
   target: ValidatedTarget,
-  response: IncomingMessage,
+  response: FetchResponse,
   signal: AbortSignal,
   extractHtml: typeof extractHtmlToMarkdown,
   allowEmptyContent = false,
@@ -495,7 +495,7 @@ async function documentFromResponse(
  */
 async function documentFromAcquisition(
   target: ValidatedTarget,
-  response: IncomingMessage,
+  response: FetchResponse,
   signal: AbortSignal,
   extractHtml: typeof extractHtmlToMarkdown,
   allowEmptyContent: boolean,

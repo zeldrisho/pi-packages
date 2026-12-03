@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import type { IncomingMessage } from "node:http";
 import { Worker } from "node:worker_threads";
 import { parseHTML } from "linkedom";
 import {
@@ -11,6 +10,7 @@ import {
   decompressResponse,
   readResponseBytes,
   responseHeader,
+  type FetchResponse,
 } from "../network/network-transport.ts";
 import {
   ANUBIS_MAX_RANDOM_DATA_BYTES,
@@ -91,7 +91,7 @@ export interface AnubisChallenge {
 /** The result of a successful Anubis pass: the response for the original page. */
 interface AnubisPassResult {
   target: ValidatedTarget;
-  response: IncomingMessage;
+  response: FetchResponse;
 }
 
 /** Context required to solve one challenge and continue to the requested page. */

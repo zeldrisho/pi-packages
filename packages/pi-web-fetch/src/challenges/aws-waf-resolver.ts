@@ -1,7 +1,6 @@
 import { createCipheriv, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { Worker } from "node:worker_threads";
 import type { AwsWafWork } from "./aws-waf-solver.ts";
-import type { IncomingMessage } from "node:http";
 import { crc32 } from "node:zlib";
 import type { AwsWafResolveContext, AwsWafResolver, AwsWafSolution } from "./aws-waf.ts";
 import { CookieJar } from "../network/cookies.ts";
@@ -17,6 +16,7 @@ import {
   readResponseBytes,
   requestPinned,
   responseHeader,
+  type FetchResponse,
 } from "../network/network-transport.ts";
 
 /** AWS WAF browser-challenge signal encryption key used by the current challenge family. */
@@ -542,7 +542,7 @@ function apiHeaders(site: string) {
 }
 
 /** Reads and decodes a bounded response body. */
-async function readText(response: IncomingMessage, signal: AbortSignal): Promise<string> {
+async function readText(response: FetchResponse, signal: AbortSignal): Promise<string> {
   const bytes = await readResponseBytes(response, FETCH_MAX_BYTES, signal);
   const decompressed = decompressResponse(bytes, responseHeader(response, "content-encoding"));
 

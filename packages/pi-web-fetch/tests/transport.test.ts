@@ -1,6 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
+import {
+  createSecureServer as createSecureHttp2Server,
+  createServer as createHttp2Server,
+  type IncomingHttpHeaders,
+  type ServerHttp2Stream,
+} from "node:http2";
+import { createServer as createHttpsServer } from "node:https";
 import type { AddressInfo } from "node:net";
+import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import {
   fetchRemoteContent,
   npmRegistryFallbackUrl,
@@ -8,6 +17,7 @@ import {
   type FetchRemoteDependencies,
 } from "../src/index";
 import { createFetchHarness } from "./harness";
+import { readResponseBytes } from "../src/network/network-transport.ts";
 
 function fixtureResponse(
   statusCode: number,
@@ -129,6 +139,183 @@ describe("web_fetch transport", () => {
 
     expect(response.statusCode).toBe(200);
     response.resume();
+  });
+
+  it("sends a pinned HTTP/2 request with filtered connection headers", async () => {
+    let received: IncomingHttpHeaders = {};
+
+    const server = createHttp2Server();
+
+    server.on("stream", (stream: ServerHttp2Stream, headers) => {
+      received = headers;
+      stream.respond({
+        ":status": 201,
+        "content-type": "text/plain",
+        "set-cookie": ["first=1", "second=2"],
+      });
+      stream.end("hello over HTTP/2");
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+
+    try {
+      // SAFETY: The server has successfully listened on a TCP port above.
+      const address = server.address() as AddressInfo;
+      const signal = new AbortController().signal;
+      const response = await requestPinned(
+        {
+          url: new URL(`http://h2-pinned.invalid:${address.port}/page?q=1`),
+          address: "127.0.0.1",
+          family: 4,
+          addresses: ["127.0.0.1"],
+        },
+        signal,
+        {
+          transport: "http2",
+          headers: { Accept: "text/plain", Connection: "keep-alive", Cookie: "session=1" },
+        },
+      );
+
+      expect(response.statusCode).toBe(201);
+      expect(response.httpVersion).toBe("2.0");
+      expect(response.headers["set-cookie"]).toEqual(["first=1", "second=2"]);
+      expect(response.rawHeaders).toContain("set-cookie");
+      expect(received[":path"]).toBe("/page?q=1");
+      expect(received[":scheme"]).toBe("http");
+      expect(received[":authority"]).toBe(`h2-pinned.invalid:${address.port}`);
+      expect(received.accept).toBe("text/plain");
+      expect(received.cookie).toBe("session=1");
+      expect(received.connection).toBeUndefined();
+      expect(new TextDecoder().decode(await readResponseBytes(response, 1024, signal))).toBe(
+        "hello over HTTP/2",
+      );
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
+    }
+  });
+
+  it("cancels a pending HTTP/2 response", async () => {
+    const server = createHttp2Server();
+
+    server.on("stream", () => {
+      // Leave the stream open so only the caller's abort can settle the request.
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+
+    try {
+      // SAFETY: The server has successfully listened on a TCP port above.
+      const address = server.address() as AddressInfo;
+      const controller = new AbortController();
+      const pending = requestPinned(
+        {
+          url: new URL(`http://h2-cancel.invalid:${address.port}/stall`),
+          address: "127.0.0.1",
+          family: 4,
+          addresses: ["127.0.0.1"],
+        },
+        controller.signal,
+        { transport: "http2" },
+      );
+
+      setTimeout(() => controller.abort(), 25);
+      await expect(pending).rejects.toThrow("Operation aborted.");
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
+    }
+  });
+
+  it("prefers pinned HTTP/2 over TLS and falls back to HTTP/1.1", async () => {
+    const certificate = await readFile(
+      new URL("./fixtures/http2-test-cert.pem", import.meta.url),
+      "utf8",
+    );
+    const key = await readFile(new URL("./fixtures/http2-test-key.pem", import.meta.url), "utf8");
+    const tlsOptions = { cert: certificate, key };
+    let negotiated = "";
+
+    const h2Server = createSecureHttp2Server(tlsOptions);
+
+    h2Server.on("stream", (stream: ServerHttp2Stream) => {
+      const socket = stream.session?.socket;
+      negotiated = String(socket && "alpnProtocol" in socket ? socket.alpnProtocol : "");
+      stream.respond({ ":status": 200, "content-type": "text/plain" });
+      stream.end("HTTP/2 over TLS");
+    });
+
+    const h1Server = createHttpsServer(tlsOptions, (_request, response) => {
+      response.setHeader("content-type", "text/plain");
+      response.end("HTTP/1.1 fallback");
+    });
+
+    for (const server of [h2Server, h1Server]) {
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", resolve);
+      });
+    }
+
+    const defaultCertificates = getCACertificates("default");
+    setDefaultCACertificates([...defaultCertificates, certificate]);
+
+    try {
+      const signal = new AbortController().signal;
+      // SAFETY: Both servers have successfully listened on TCP ports above.
+      const h2Address = h2Server.address() as AddressInfo;
+      // SAFETY: Both servers have successfully listened on TCP ports above.
+      const h1Address = h1Server.address() as AddressInfo;
+
+      const h2Response = await requestPinned(
+        {
+          url: new URL(`https://h2-test.invalid:${h2Address.port}/tls`),
+          address: "127.0.0.1",
+          family: 4,
+          addresses: ["127.0.0.1"],
+        },
+        signal,
+      );
+
+      expect(h2Response.statusCode).toBe(200);
+      expect(h2Response.httpVersion).toBe("2.0");
+      expect(negotiated).toBe("h2");
+      expect(new TextDecoder().decode(await readResponseBytes(h2Response, 1024, signal))).toBe(
+        "HTTP/2 over TLS",
+      );
+
+      const h1Response = await requestPinned(
+        {
+          url: new URL(`https://h2-test.invalid:${h1Address.port}/fallback`),
+          address: "127.0.0.1",
+          family: 4,
+          addresses: ["127.0.0.1"],
+        },
+        signal,
+      );
+
+      expect(h1Response.statusCode).toBe(200);
+      expect(h1Response.httpVersion).toBe("1.1");
+      expect(new TextDecoder().decode(await readResponseBytes(h1Response, 1024, signal))).toBe(
+        "HTTP/1.1 fallback",
+      );
+    } finally {
+      setDefaultCACertificates(defaultCertificates);
+
+      for (const server of [h2Server, h1Server]) {
+        await new Promise<void>((resolve) => {
+          server.close(() => resolve());
+        });
+      }
+    }
   });
 
   it("abandons a hanging attempt and falls back inside the connect deadline", async () => {

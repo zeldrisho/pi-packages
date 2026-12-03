@@ -70,6 +70,9 @@ export {
   isPrivateAddress,
   requestPinned,
   validateRemoteUrl,
+  type FetchResponse,
+  type RequestPinnedOptions,
+  type RequestTransport,
   type ValidatedTarget,
 } from "./network/network.ts";
 
