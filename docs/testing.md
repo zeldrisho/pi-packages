@@ -26,7 +26,7 @@ The example loads the local `pi-catppuccin` theme explicitly. The theme affects 
 
 Web search requires `BRAVE_SEARCH_API_KEY`. Never put credentials in the prompt, committed files, or captured output.
 
-If you manage Brave keys with [Varlock](https://varlock.dev/guides/ai-tools/#ai-cli-tool-guides), replace `pi` in the launch command with `varlock run -p "$HOME/.config/varlock/pi/" --inject vars -- pi`, adjusting the path to your personal Varlock config directory. Keep that config outside the checkout. Redaction is not isolation: Pi, its extensions, and child processes can read injected keys.
+See [Use Varlock for Brave keys](varlock.md) for setup and private key entry. To use that setup, replace `pi` in the launch command with `varlock run -p "$HOME/.config/varlock/pi/" --inject vars -- pi`. Redaction is not isolation: Pi, its extensions, and child processes can read injected keys.
 
 ## Choose a model
 
