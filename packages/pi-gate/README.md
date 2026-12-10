@@ -36,11 +36,9 @@ Rules match command text and have one of three actions:
 - `block`: deny without asking;
 - `allow`: explicitly permit matches fully contained within its matching text.
 
-For simple commands, matching is case-insensitive, treats runs of whitespace as a single space, and matches complete words: `git checkout` does not match `git checkout-index`. Restrictive flag and numeric patterns retain prefix coverage, so `rm -rf` still gates `rm -rfv` and `chmod 777` still gates `chmod 7777`.
+Simple commands match case-insensitively on whole words, ignoring repeated whitespace. Restrictive flag and numeric rules can also match prefixes (`rm -rf` gates `rm -rfv`). Comments and literal text printed by `echo` or `printf` do not trigger unrelated rules. An `allow` overrides only matches it covers in the same simple command; otherwise `block` wins over `prompt`. Unmatched commands are allowed.
 
-Literal arguments to `echo` and `printf`, and shell comments, do not trigger unrelated rules: `echo sudo` does not match `sudo`. Explicit output rules such as `echo sudo` still work. An `allow` suppresses only prompt/block matches fully inside its matching text in the same simple command; otherwise any remaining `block` wins over `prompt`. Commands with no match are allowed. Patterns must contain 1–1,024 characters; at most 1,000 valid rules are loaded.
-
-pi-gate is a guard rail, not a sandbox. Complex shell syntax, pipelines, redirects, substitutions, script arguments, or rules containing shell syntax use conservative substring matching and can still prompt on literal text. Generated commands, flag-order variants, and commands run through other tools are not fully understood; keep `allow` patterns specific. Bash path checks remain textual, so a separate earlier `cd ~/.pi/agent` followed by `echo x > gate.json` may not be recognized.
+pi-gate is a guard rail, not a sandbox. Complex shell syntax may prompt on literal text. Generated commands, changes of directory, and other tools may escape detection. Keep `allow` rules specific.
 
 ## Usage
 

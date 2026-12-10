@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Prefer HTTP/2 over HTTPS and fall back to HTTP/1.1 when HTTP/2 is unavailable, so sites that challenge HTTP/1.1 clients still return the requested page. Both transports keep DNS-address pinning, TLS hostname validation, redirect checks, limits, and cancellation.
+- Improve compatibility with HTTPS sites by preferring HTTP/2 and falling back to HTTP/1.1 when needed.
 
 ## [0.18.2] - 2026-12-01
 
