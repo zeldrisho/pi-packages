@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Improve compatibility with HTTPS sites by preferring HTTP/2 and falling back to HTTP/1.1 when needed.
+- Show simple HTML tables embedded in Markdown as readable Markdown tables instead of raw tags.
+- Show package descriptions from a supported registry's public API when a project or release page returns a client challenge.
 
 ## [0.18.2] - 2026-12-01
 

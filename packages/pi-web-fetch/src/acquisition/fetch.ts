@@ -36,6 +36,7 @@ import {
 } from "../document/evidence.ts";
 import { extractHtmlToMarkdown } from "../document/extract.ts";
 import { redditFeedUrl, extractRedditFeed } from "./reddit.ts";
+import { isPypiClientChallenge, pypiProject, renderPypiProject } from "./pypi.ts";
 import { assertConversionDepth } from "../document/complexity.ts";
 import { formatMinifiedSource } from "../document/source-format.ts";
 import { isOpenapiSource } from "../document/openapi.ts";
@@ -43,7 +44,7 @@ import {
   requestFollowingRedirects,
   type RedirectDependencies,
 } from "../network/network-redirects.ts";
-import type { ValidatedTarget } from "../network/network-policy.ts";
+import { validateRemoteUrl, type ValidatedTarget } from "../network/network-policy.ts";
 import { redactUrlForDisplay } from "../redact.ts";
 import {
   decodeResponse,
@@ -480,6 +481,70 @@ async function documentFromResponse(
   return documentFromDecoded(target, response, body, signal, extractHtml, allowEmptyContent);
 }
 
+/** Reads the public JSON substitute in the same admission slot and deadline as the page. */
+async function fetchPypiProject(
+  project: NonNullable<ReturnType<typeof pypiProject>>,
+  signal: AbortSignal,
+  dependencies: FetchRemoteDependencies,
+): Promise<CompleteDocument | undefined> {
+  try {
+    const validate = dependencies.validateUrl ?? validateRemoteUrl;
+    const headers = { Accept: "application/json" };
+    const { target, response } = await requestFollowingRedirects(
+      project.apiUrl,
+      signal,
+      {
+        ...dependencies,
+        cookies: undefined,
+        persistentHeaders: headers,
+        validateUrl: async (value) => {
+          const url = new URL(value);
+
+          if (url.origin !== project.apiUrl.origin || url.username || url.password) {
+            throw new Error("Cross-origin PyPI API redirect refused.");
+          }
+
+          return validate(url);
+        },
+      },
+      headers,
+    );
+
+    assertSuccessfulResponse(response);
+    const contentTypeHeader = responseContentTypeHeader(response);
+
+    if (normalizeContentType(contentTypeHeader) !== "application/json") {
+      response.destroy();
+
+      return;
+    }
+
+    const { raw } = await decodeResponseBody(
+      response,
+      signal,
+      contentTypeHeader,
+      "application/json",
+    );
+    const rendered = renderPypiProject(raw, project);
+
+    if (!rendered) return;
+
+    return {
+      ...rendered,
+      url: target.url.href,
+      contentType: "text/markdown",
+      extractor: "raw",
+      shellSuspected: false,
+      representationFallback: "pypi-api",
+      fragmentOffsets: markdownFragmentOffsets(rendered.markdown),
+      cachedAt: Date.now(),
+    };
+  } catch (error) {
+    if (signal.aborted) throw error;
+    // An unavailable or unusable API response does not replace a blocked page.
+  }
+}
+
 /**
  * Converts one acquisition response into a document, solving a same-origin
  * Anubis interstitial at most once before extraction.
@@ -516,14 +581,34 @@ async function documentFromAcquisition(
     !target.url.port &&
     isHtmlContentType(contentType);
 
-  if (!reddit403) assertSuccessfulResponse(response);
+  const pypi = allowSolve && isHtmlContentType(contentType) ? pypiProject(target.url) : undefined;
+  const pypi403 = status === 403 && pypi !== undefined;
+
+  if (!reddit403 && !pypi403) assertSuccessfulResponse(response);
 
   if (
     allowSolve &&
-    ((status >= 200 && status < 300) || reddit403) &&
+    ((status >= 200 && status < 300) || reddit403 || pypi403) &&
     isHtmlContentType(contentType)
   ) {
     const body = await decodeResponseBody(response, signal, contentTypeHeader, contentType);
+
+    if (pypi && isPypiClientChallenge(body.raw)) {
+      const substitute = await fetchPypiProject(pypi, signal, dependencies);
+
+      return (
+        substitute ?? {
+          url: target.url.href,
+          contentType,
+          markdown: "",
+          extractor: "basic",
+          shellSuspected: true,
+          extractionDiagnostics: { ...diagnoseExtraction(body.raw, ""), botWall: true },
+        }
+      );
+    }
+
+    if (pypi403) assertSuccessfulResponse(response);
 
     if (reddit403 && !diagnoseExtraction(body.raw, "").botWall) assertSuccessfulResponse(response);
 

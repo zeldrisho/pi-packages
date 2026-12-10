@@ -7,6 +7,7 @@ import {
 } from "./fetch.ts";
 import { InflightCoalescer } from "../inflight";
 import { validateRemoteUrl } from "../network/network-policy.ts";
+import { pypiProject } from "./pypi.ts";
 
 function restrictOrigin(
   dependencies: FetchRemoteDependencies,
@@ -346,7 +347,8 @@ export async function fetchDocumentWithLlmsTxtSupport(
       }
     }
 
-    if (isGitHubLikeHost(url.hostname)) {
+    // PyPI project acquisition uses its own public API fallback rather than probing site indexes.
+    if (isGitHubLikeHost(url.hostname) || pypiProject(url)) {
       // oxlint-disable-next-line typescript/return-await -- fetch failures must not fall through and retry this URL
       return fetchCompleteDocument(rawUrl, signal, dependencies);
     }

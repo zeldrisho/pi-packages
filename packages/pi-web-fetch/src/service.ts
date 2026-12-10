@@ -15,11 +15,14 @@ import {
   type CompleteDocument,
 } from "./document/content.ts";
 import { revalidateCompleteDocument, type FetchRemoteDependencies } from "./acquisition/fetch.ts";
+import { lineFragmentOffsets, markdownFragmentOffsets } from "./acquisition/fetch-metadata.ts";
 import { fetchDocumentWithLlmsTxtSupport } from "./acquisition/llms.ts";
+import { pypiProject } from "./acquisition/pypi.ts";
 import { extractHtmlToMarkdown, filterAndroidBomHtml } from "./document/extract.ts";
 import { focusMarkdown, type FocusDetails } from "./document/focus.ts";
 import { isCachedOpenapi } from "./document/openapi.ts";
 import { fragmentTabId, resolveFragmentOffset, urlWithoutFragment } from "./document/fragments.ts";
+import { normalizeMarkdownTables } from "./document/markdown-tables.ts";
 import { InflightCoalescer } from "./inflight";
 import { createDocumentOutline, type DocumentOutline } from "./document/outline.ts";
 import { redactUrlForDisplay } from "./redact";
@@ -48,6 +51,7 @@ const MAX_INFLIGHT_REQUESTS = 100;
 interface CacheDimensions {
   surfaceExtraction?: number;
   androidBomVersion?: string;
+  pypiFallback?: number;
 }
 
 function androidBomVersionQuery(url: string, query: string | undefined): string | undefined {
@@ -314,7 +318,11 @@ export const webFetchOutputSchema = Type.Object({
   markdownAlternateFallback: Type.Boolean(),
   noscriptFallback: Type.Boolean(),
   representationFallback: Type.Optional(
-    Type.Union([Type.Literal("packit-api"), Type.Literal("swagger-spec")]),
+    Type.Union([
+      Type.Literal("packit-api"),
+      Type.Literal("swagger-spec"),
+      Type.Literal("pypi-api"),
+    ]),
   ),
   extraction: Type.Optional(
     Type.Object({
@@ -541,7 +549,11 @@ export async function executeWebFetch(
   // Older persisted entries predate surface views and must not mask explicit selections.
   const cacheDimensions: CacheDimensions = {};
 
-  if (safeUrl(sourceUrl)?.searchParams.has("tab")) cacheDimensions.surfaceExtraction = 1;
+  const parsedSource = safeUrl(sourceUrl);
+
+  if (parsedSource?.searchParams.has("tab")) cacheDimensions.surfaceExtraction = 1;
+  // Older PyPI entries may contain a client challenge misidentified as page content.
+  if (parsedSource && pypiProject(parsedSource)) cacheDimensions.pypiFallback = 1;
 
   if (bomVersion) cacheDimensions.androidBomVersion = bomVersion;
 
@@ -682,6 +694,17 @@ export async function executeWebFetch(
       links: undefined,
       fragmentOffsets: undefined,
     };
+  } else if (/^(?:text|application)\/(?:x-)?markdown$/.test(document.contentType)) {
+    // Derive a view before fragment selection, focusing, and pagination. Cached source stays intact.
+    const markdown = normalizeMarkdownTables(document.markdown);
+
+    if (markdown !== document.markdown) {
+      document = {
+        ...document,
+        markdown,
+        fragmentOffsets: { ...lineFragmentOffsets(markdown), ...markdownFragmentOffsets(markdown) },
+      };
+    }
   }
   const canonicalMarkdown = document.markdown;
 
@@ -815,6 +838,9 @@ export async function executeWebFetch(
               `[Showing the advertised Swagger specification from ${finalUrl} instead of the requested page.]`,
               "",
             ]
+          : []),
+        ...(result.representationFallback === "pypi-api"
+          ? [`[Showing package metadata from the public PyPI JSON API: ${finalUrl}]`, ""]
           : []),
         ...(result.markdownAlternateFallback
           ? [

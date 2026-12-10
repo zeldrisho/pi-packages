@@ -27,6 +27,7 @@ Use Vitest and name new tests `*.test.ts`. Prefer deterministic fixtures and moc
 
 ## Documentation
 
+- In `README.md` and `CHANGELOG.md`, describe site-specific behavior in general terms. Name a site or provider only when users need the name to understand the scope of a change or to install, configure, or use the feature.
 - `README.md` is a user guide: explain what the package does, how to install, configure, and use it, and what limitations users need to know. Link to detailed references instead of duplicating them. Keep architecture and maintainer workflows in `docs/`.
 - `CHANGELOG.md` records user-facing changes only. Under `Unreleased`, describe what users will notice or need to do; omit implementation details and test results. Run `vp run format:changelog`. Follow `docs/releasing.md` before preparing a release, bumping versions, tagging, or publishing.
 
