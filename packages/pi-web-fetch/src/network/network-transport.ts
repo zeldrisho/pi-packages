@@ -1,6 +1,13 @@
-import { request as httpRequest, type IncomingMessage } from "node:http";
+import { request as httpRequest, STATUS_CODES, type IncomingHttpHeaders } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { isIP, type LookupFunction } from "node:net";
+import {
+  connect as http2Connect,
+  type ClientHttp2Session,
+  type ClientHttp2Stream,
+  type IncomingHttpHeaders as Http2IncomingHeaders,
+} from "node:http2";
+import { connect as netConnect, isIP, type LookupFunction } from "node:net";
+import { connect as tlsConnect, type ConnectionOptions } from "node:tls";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import { formatSize } from "@earendil-works/pi-coding-agent";
 import type { ValidatedTarget } from "./network-policy.ts";
@@ -18,6 +25,23 @@ export const WEB_FETCH_USER_AGENT = "Mozilla/5.0 (compatible; PiWebFetch/1.0; +h
  */
 export const CONNECT_ATTEMPT_TIMEOUT_MS = 4000;
 
+/**
+ * The response surface consumed by the fetcher. HTTP/1.1 and HTTP/2 responses
+ * both provide these members; callers must not depend on transport-specific
+ * properties such as the underlying socket.
+ */
+export interface FetchResponse extends AsyncIterable<Buffer> {
+  statusCode?: number;
+  statusMessage?: string;
+  httpVersion?: string;
+  httpVersionMajor?: number;
+  httpVersionMinor?: number;
+  headers: IncomingHttpHeaders;
+  rawHeaders: string[];
+  destroy(error?: Error): void;
+  resume(): void;
+}
+
 const encoder = new TextEncoder();
 
 /** Builds an AbortError matching the DOMException name used by the abort signal. */
@@ -26,6 +50,104 @@ function abortedError(): Error {
   error.name = "AbortError";
 
   return error;
+}
+
+/**
+ * Marks a failure that happened before an HTTP/2 request was sent, which is
+ * safe to retry over HTTP/1.1. No stream is opened unless TLS selected HTTP/2.
+ */
+class Http2UnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "Http2UnavailableError";
+  }
+}
+
+/** Connection-specific headers that HTTP/2 forbids. */
+const FORBIDDEN_HTTP2_HEADERS = new Set([
+  "connection",
+  "host",
+  "http2-settings",
+  "keep-alive",
+  "proxy-connection",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+]);
+
+/** Lower-case HTTP/2 request headers, including pseudo-headers. */
+interface Http2RequestHeaders {
+  [name: string]: string;
+}
+
+/** Builds the lower-case pseudo and regular headers for an HTTP/2 request. */
+function http2RequestHeaders(
+  target: ValidatedTarget,
+  method: string,
+  headers: Readonly<Record<string, string>>,
+  body: string | Uint8Array | undefined,
+): Http2RequestHeaders {
+  const path = `${target.url.pathname}${target.url.search}` || "/";
+  const requestHeaders: Http2RequestHeaders = {
+    ":method": method,
+    ":path": path,
+    ":scheme": target.url.protocol.slice(0, -1),
+    ":authority": target.url.host,
+    accept:
+      "text/markdown;q=1.0, text/x-markdown;q=0.9, text/plain;q=0.8, text/html;q=0.7, application/xhtml+xml;q=0.7, application/json;q=0.7, application/xml;q=0.7, */*;q=0.1",
+    "user-agent": WEB_FETCH_USER_AGENT,
+  };
+
+  for (const [name, value] of Object.entries(headers)) {
+    const key = name.toLowerCase();
+
+    if (key.startsWith(":") || FORBIDDEN_HTTP2_HEADERS.has(key)) continue;
+    requestHeaders[key] = value;
+  }
+
+  if (body !== undefined && requestHeaders["content-length"] === undefined) {
+    requestHeaders["content-length"] = String(
+      typeof body === "string" ? Buffer.byteLength(body) : body.byteLength,
+    );
+  }
+
+  return requestHeaders;
+}
+
+/** Converts HTTP/2 response headers into the IncomingMessage shape used by the fetcher. */
+function http2Response(
+  stream: ClientHttp2Stream,
+  headers: Http2IncomingHeaders,
+  raw: readonly string[],
+  session: ClientHttp2Session,
+): FetchResponse {
+  const normalized: Record<string, string | string[]> = {};
+  const rawHeaders: string[] = [];
+
+  for (const [name, value] of Object.entries(headers)) {
+    if (name.startsWith(":") || value === undefined) continue;
+
+    normalized[name] = Array.isArray(value) ? value.map(String) : String(value);
+  }
+
+  for (let index = 0; index + 1 < raw.length; index += 2) {
+    if (!raw[index].startsWith(":")) rawHeaders.push(raw[index], raw[index + 1]);
+  }
+
+  const statusCode = Number(headers[":status"] ?? 0);
+  const response = Object.assign(stream, {
+    statusCode,
+    statusMessage: STATUS_CODES[statusCode] ?? "",
+    httpVersion: "2.0",
+    httpVersionMajor: 2,
+    httpVersionMinor: 0,
+    headers: normalized,
+    rawHeaders,
+  });
+  stream.once("close", () => session.close());
+
+  return response;
 }
 
 /**
@@ -52,6 +174,118 @@ function responseTooLargeMessage(
 }
 
 /**
+ * Sends one HTTP/2 request to a validated address. TLS validation still uses the
+ * original hostname while the connection is pinned to the resolved address.
+ */
+async function requestHttp2Once(
+  target: ValidatedTarget,
+  address: string,
+  signal: AbortSignal,
+  attemptTimeoutMs: number,
+  headers: Readonly<Record<string, string>>,
+  method: string,
+  body?: string | Uint8Array,
+): Promise<FetchResponse> {
+  const family = isIP(address);
+
+  if (family !== 4 && family !== 6) throw new Error(`web_fetch could not resolve ${address}.`);
+
+  if (signal.aborted) throw abortedError();
+
+  const secure = target.url.protocol === "https:";
+  const port = Number(target.url.port || (secure ? 443 : 80));
+  // Verify the original hostname, or the pinned address for an IP literal.
+  const hostname = target.url.hostname.replaceAll(/^\[|\]$/g, "");
+  const servername = isIP(hostname) ? undefined : hostname;
+
+  return await new Promise((resolve, reject) => {
+    let socket: ReturnType<typeof netConnect> | undefined;
+    let session: ClientHttp2Session | undefined;
+    let settled = false;
+
+    const finish = (callback: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
+      callback();
+    };
+
+    const fail = (error: Error) => {
+      finish(() => reject(error));
+      if (session) session.destroy();
+      else socket?.destroy();
+    };
+
+    const abort = () => fail(abortedError());
+    const timer = setTimeout(() => {
+      fail(new Error(`web_fetch could not reach ${address} within ${attemptTimeoutMs} ms.`));
+    }, attemptTimeoutMs);
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) {
+      abort();
+      return;
+    }
+
+    const start = (connection: ReturnType<typeof netConnect>) => {
+      if (settled) return;
+      try {
+        const connectedSession = http2Connect(target.url.origin, {
+          createConnection: () => connection,
+          settings: { enablePush: false },
+        });
+        session = connectedSession;
+        connectedSession.on("error", fail);
+        const stream = connectedSession.request(http2RequestHeaders(target, method, headers, body));
+        stream.once("error", fail);
+        stream.once("close", () => {
+          if (!settled) fail(new Error("HTTP/2 stream closed before response headers."));
+        });
+        stream.once("response", (responseHeaders, _flags, rawHeaders) => {
+          const status = Number(responseHeaders[":status"] ?? 0);
+
+          if (!Number.isInteger(status) || status < 100) {
+            fail(new Error("web_fetch received an invalid HTTP/2 response status."));
+            return;
+          }
+
+          finish(() =>
+            resolve(http2Response(stream, responseHeaders, rawHeaders, connectedSession)),
+          );
+        });
+        stream.end(body);
+      } catch (error) {
+        fail(new Error("web_fetch could not start an HTTP/2 request.", { cause: error }));
+      }
+    };
+
+    if (secure) {
+      const tlsOptions: ConnectionOptions = {
+        host: address,
+        port,
+        ALPNProtocols: ["h2", "http/1.1"],
+      };
+      if (servername) tlsOptions.servername = servername;
+      const tlsSocket = tlsConnect(tlsOptions, () => {
+        if (tlsSocket.alpnProtocol === "h2") start(tlsSocket);
+        else {
+          fail(new Http2UnavailableError(`web_fetch could not negotiate HTTP/2 with ${hostname}.`));
+        }
+      });
+      socket = tlsSocket;
+    } else {
+      socket = netConnect({ host: address, family, port }, () => {
+        if (socket) start(socket);
+      });
+    }
+    socket.on("error", fail);
+    socket.once("close", () => {
+      if (!settled) fail(new Error("HTTP/2 connection closed before response headers."));
+    });
+  });
+}
+
+/**
  * Sends a request to a specific validated network address.
  *
  * The default Accept header prefers Markdown over other supported text formats.
@@ -72,7 +306,30 @@ async function requestOnce(
   headers: Readonly<Record<string, string>>,
   method = "GET",
   body?: string | Uint8Array,
-): Promise<IncomingMessage> {
+  transport: RequestTransport = "auto",
+): Promise<FetchResponse> {
+  const preferHttp2 =
+    transport === "http2" || (transport === "auto" && target.url.protocol === "https:");
+
+  if (preferHttp2) {
+    try {
+      return await requestHttp2Once(
+        target,
+        address,
+        signal,
+        attemptTimeoutMs,
+        headers,
+        method,
+        body,
+      );
+    } catch (error) {
+      if (transport === "http2" || signal.aborted || !(error instanceof Http2UnavailableError)) {
+        throw error;
+      }
+      // The server or path does not support HTTP/2. Retry once over HTTP/1.1.
+    }
+  }
+
   const family = isIP(address);
 
   if (family !== 4 && family !== 6) throw new Error(`web_fetch could not resolve ${address}.`);
@@ -149,9 +406,17 @@ async function requestOnce(
   });
 }
 
+/** HTTP protocol preference for a pinned request. */
+export type RequestTransport = "auto" | "http1" | "http2";
+
 export interface RequestPinnedOptions {
   /** Per-address connect deadline used to fall back to the next address. */
   attemptTimeoutMs?: number;
+  /**
+   * Protocol preference. `auto` uses HTTP/2 for HTTPS and falls back to HTTP/1.1
+   * when TLS succeeds but does not select HTTP/2, before a request is sent.
+   */
+  transport?: RequestTransport;
   /** Additional fixed request headers, used for conditional cache revalidation. */
   headers?: Readonly<Record<string, string>>;
   /** HTTP method; defaults to GET. */
@@ -172,7 +437,7 @@ export async function requestPinned(
   target: ValidatedTarget,
   signal: AbortSignal,
   options: RequestPinnedOptions = {},
-): Promise<IncomingMessage> {
+): Promise<FetchResponse> {
   const attemptTimeoutMs = options.attemptTimeoutMs ?? CONNECT_ATTEMPT_TIMEOUT_MS;
   const addresses = target.addresses?.length ? target.addresses : [target.address];
   let lastError: unknown;
@@ -187,6 +452,7 @@ export async function requestPinned(
         options.headers ?? {},
         options.method,
         options.body,
+        options.transport,
       );
     } catch (error) {
       lastError = error;
@@ -206,13 +472,13 @@ export async function requestPinned(
  * @param name - The header name to retrieve
  * @returns The first header value, or `undefined` when the header is absent
  */
-export function responseHeader(response: IncomingMessage, name: string): string | undefined {
+export function responseHeader(response: FetchResponse, name: string): string | undefined {
   const value = response.headers[name];
 
   return Array.isArray(value) ? value[0] : value;
 }
 
-export function responseHeaderValues(response: IncomingMessage, name: string): string[] {
+export function responseHeaderValues(response: FetchResponse, name: string): string[] {
   const values: string[] = [];
   const lowerName = name.toLowerCase();
 
@@ -244,7 +510,7 @@ export function responseHeaderValues(response: IncomingMessage, name: string): s
  * @throws When response exceeds maxBytes or abort signal fires
  */
 export async function readResponseBytes(
-  response: IncomingMessage,
+  response: FetchResponse,
   maxBytes: number,
   signal?: AbortSignal,
 ): Promise<Uint8Array> {

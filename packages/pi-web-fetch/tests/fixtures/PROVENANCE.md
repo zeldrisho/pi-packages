@@ -22,3 +22,13 @@ release binary, which embeds the compiled module. It imports only
 
 The benchmark fixture is used exclusively by the package test suite. It is not
 included in the published package.
+
+# HTTP/2 TLS fixture
+
+## `http2-test-cert.pem` and `http2-test-key.pem`
+
+A self-signed certificate and private key for `h2-test.invalid`, generated
+locally with OpenSSL for offline HTTP/2 transport tests. The certificate is
+valid for ten years and has a `DNS:h2-test.invalid` subject alternative name.
+These files are test fixtures, not credentials, are never served or published,
+and should be regenerated if the certificate expires.

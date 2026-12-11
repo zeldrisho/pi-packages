@@ -1,7 +1,7 @@
-import type { IncomingMessage } from "node:http";
 import { parseHTML } from "linkedom";
 import { acquisitionAdmission } from "./admission.ts";
 import {
+  isMarkdownContent,
   lineFragmentOffsets,
   markdownFragmentOffsets,
   normalizeGitHubRawUrl,
@@ -37,6 +37,7 @@ import {
 } from "../document/evidence.ts";
 import { extractHtmlToMarkdown } from "../document/extract.ts";
 import { redditFeedUrl, extractRedditFeed } from "./reddit.ts";
+import { isPypiClientChallenge, pypiProject, renderPypiProject } from "./pypi.ts";
 import { assertConversionDepth } from "../document/complexity.ts";
 import { formatMinifiedSource } from "../document/source-format.ts";
 import { isOpenapiSource } from "../document/openapi.ts";
@@ -44,7 +45,7 @@ import {
   requestFollowingRedirects,
   type RedirectDependencies,
 } from "../network/network-redirects.ts";
-import type { ValidatedTarget } from "../network/network-policy.ts";
+import { validateRemoteUrl, type ValidatedTarget } from "../network/network-policy.ts";
 import { redactUrlForDisplay } from "../redact.ts";
 import {
   decodeResponse,
@@ -53,6 +54,7 @@ import {
   readResponseBytes,
   responseHeader,
   responseHeaderValues,
+  type FetchResponse,
 } from "../network/network-transport.ts";
 
 /** Maps challenged npm package pages to the public registry endpoint. */
@@ -161,7 +163,7 @@ interface DecodedBody {
 }
 
 /** Returns the combined Content-Type header value, defaulting to plain text. */
-function responseContentTypeHeader(response: IncomingMessage): string {
+function responseContentTypeHeader(response: FetchResponse): string {
   return responseHeaderValues(response, "content-type").join(", ") || "text/plain";
 }
 
@@ -203,7 +205,7 @@ export class ChallengeBlockedError extends Error {
 }
 
 /** Throws the established error for a response whose status is not successful. */
-function assertSuccessfulResponse(response: IncomingMessage): void {
+function assertSuccessfulResponse(response: FetchResponse): void {
   const status = response.statusCode ?? 0;
 
   if (isAwsWafChallengeResponse(response)) {
@@ -244,7 +246,7 @@ function assertSuccessfulResponse(response: IncomingMessage): void {
  *   and decompression errors propagate
  */
 async function decodeResponseBody(
-  response: IncomingMessage,
+  response: FetchResponse,
   signal: AbortSignal,
   contentTypeHeader: string,
   contentType: string,
@@ -274,13 +276,13 @@ async function decodeResponseBody(
  */
 async function documentFromDecoded(
   target: ValidatedTarget,
-  response: IncomingMessage,
+  response: FetchResponse,
   body: DecodedBody,
   signal: AbortSignal,
   extractHtml: typeof extractHtmlToMarkdown,
   allowEmptyContent: boolean,
 ): Promise<CompleteDocument> {
-  const { raw, contentType, contentTypeHeader } = body;
+  const { raw, contentType } = body;
 
   if (!raw.trim() && !allowEmptyContent) {
     throw new Error("web_fetch: Page has no extractable content.");
@@ -336,9 +338,7 @@ async function documentFromDecoded(
     markdown = formatted?.markdown ?? raw;
     sourceLanguage = formatted?.language;
 
-    const markdownContent = /\bmarkdown\b|\.md(?:$|[?#])/i.test(
-      contentTypeHeader + target.url.pathname,
-    );
+    const markdownContent = isMarkdownContent(contentType, target.url.pathname);
 
     if (contentType.startsWith("text/") || markdownContent) {
       fragmentOffsets = lineFragmentOffsets(markdown);
@@ -458,7 +458,7 @@ async function documentFromDecoded(
  */
 async function documentFromResponse(
   target: ValidatedTarget,
-  response: IncomingMessage,
+  response: FetchResponse,
   signal: AbortSignal,
   extractHtml: typeof extractHtmlToMarkdown,
   allowEmptyContent = false,
@@ -480,6 +480,71 @@ async function documentFromResponse(
   return documentFromDecoded(target, response, body, signal, extractHtml, allowEmptyContent);
 }
 
+/** Reads the public JSON substitute in the same admission slot and deadline as the page. */
+async function fetchPypiProject(
+  project: NonNullable<ReturnType<typeof pypiProject>>,
+  signal: AbortSignal,
+  dependencies: FetchRemoteDependencies,
+): Promise<CompleteDocument | undefined> {
+  try {
+    const validate = dependencies.validateUrl ?? validateRemoteUrl;
+    const headers = { Accept: "application/json" };
+    const { target, response } = await requestFollowingRedirects(
+      project.apiUrl,
+      signal,
+      {
+        ...dependencies,
+        cookies: undefined,
+        persistentHeaders: headers,
+        validateUrl: async (value) => {
+          const url = new URL(value);
+
+          if (url.origin !== project.apiUrl.origin || url.username || url.password) {
+            throw new Error("Cross-origin PyPI API redirect refused.");
+          }
+
+          return validate(url);
+        },
+      },
+      headers,
+    );
+
+    assertSuccessfulResponse(response);
+    const contentTypeHeader = responseContentTypeHeader(response);
+
+    if (normalizeContentType(contentTypeHeader) !== "application/json") {
+      response.destroy();
+
+      return;
+    }
+
+    const { raw } = await decodeResponseBody(
+      response,
+      signal,
+      contentTypeHeader,
+      "application/json",
+    );
+    const rendered = renderPypiProject(raw, project);
+
+    if (!rendered) return;
+
+    return {
+      ...rendered,
+      url: target.url.href,
+      contentType: "text/markdown",
+      extractor: "raw",
+      shellSuspected: false,
+      representationFallback: "pypi-api",
+      fragmentOffsets: markdownFragmentOffsets(rendered.markdown),
+      fragmentTabs: [],
+      cachedAt: Date.now(),
+    };
+  } catch (error) {
+    if (signal.aborted) throw error;
+    // An unavailable or unusable API response does not replace a blocked page.
+  }
+}
+
 /**
  * Converts one acquisition response into a document, solving a same-origin
  * Anubis interstitial at most once before extraction.
@@ -495,7 +560,7 @@ async function documentFromResponse(
  */
 async function documentFromAcquisition(
   target: ValidatedTarget,
-  response: IncomingMessage,
+  response: FetchResponse,
   signal: AbortSignal,
   extractHtml: typeof extractHtmlToMarkdown,
   allowEmptyContent: boolean,
@@ -516,14 +581,34 @@ async function documentFromAcquisition(
     !target.url.port &&
     isHtmlContentType(contentType);
 
-  if (!reddit403) assertSuccessfulResponse(response);
+  const pypi = allowSolve && isHtmlContentType(contentType) ? pypiProject(target.url) : undefined;
+  const pypi403 = status === 403 && pypi !== undefined;
+
+  if (!reddit403 && !pypi403) assertSuccessfulResponse(response);
 
   if (
     allowSolve &&
-    ((status >= 200 && status < 300) || reddit403) &&
+    ((status >= 200 && status < 300) || reddit403 || pypi403) &&
     isHtmlContentType(contentType)
   ) {
     const body = await decodeResponseBody(response, signal, contentTypeHeader, contentType);
+
+    if (pypi && isPypiClientChallenge(body.raw)) {
+      const substitute = await fetchPypiProject(pypi, signal, dependencies);
+
+      return (
+        substitute ?? {
+          url: target.url.href,
+          contentType,
+          markdown: "",
+          extractor: "basic",
+          shellSuspected: true,
+          extractionDiagnostics: { ...diagnoseExtraction(body.raw, ""), botWall: true },
+        }
+      );
+    }
+
+    if (pypi403) assertSuccessfulResponse(response);
 
     if (reddit403 && !diagnoseExtraction(body.raw, "").botWall) assertSuccessfulResponse(response);
 

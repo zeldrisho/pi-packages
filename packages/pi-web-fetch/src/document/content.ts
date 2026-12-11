@@ -69,7 +69,7 @@ export interface CompleteDocument {
   /** Same-origin OpenAPI document advertised by an otherwise empty Swagger UI. */
   swaggerSpecUrl?: string;
   /** The returned content is an API or specification substituted for the page. */
-  representationFallback?: "packit-api" | "swagger-spec";
+  representationFallback?: "packit-api" | "swagger-spec" | "pypi-api";
 }
 
 /**

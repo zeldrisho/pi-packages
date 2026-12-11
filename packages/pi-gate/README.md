@@ -36,11 +36,11 @@ Rules match command text and have one of three actions:
 - `block`: deny without asking;
 - `allow`: explicitly permit matches fully contained within its matching text.
 
-For simple commands, matching is case-insensitive, treats runs of whitespace as a single space, and matches complete words: `git checkout` does not match `git checkout-index`. Restrictive flag and numeric patterns retain prefix coverage, so `rm -rf` still gates `rm -rfv` and `chmod 777` still gates `chmod 7777`.
+With only simple rules, simple commands match case-insensitively on whole words, ignoring repeated whitespace. Flag and numeric suffixes can also match prefixes for `prompt` and `block` rules, but not for `allow` rules. Comments and literal text printed by `echo` or `printf` do not trigger unrelated rules in this mode, and an `allow` overrides only matches it covers in the same simple command.
 
-Literal arguments to `echo` and `printf`, and shell comments, do not trigger unrelated rules: `echo sudo` does not match `sudo`. Explicit output rules such as `echo sudo` still work. An `allow` suppresses only prompt/block matches fully inside its matching text in the same simple command; otherwise any remaining `block` wins over `prompt`. Commands with no match are allowed. Patterns must contain 1–1,024 characters; at most 1,000 valid rules are loaded.
+All rules use substring matching if any rule contains shell syntax or the command is too complex to recognize. Examples include expansions, grouping, a single pipe, unterminated quotes, line continuations, quoted words with spaces outside `echo` or `printf`, and commands longer than 65,536 UTF-16 code units. In this mode even comments or printed text can match, and a broader `allow` substring can override a `block` if it fully covers the blocked match. When no `allow` covers a match, `block` wins over `prompt`. Unmatched commands are allowed.
 
-pi-gate is a guard rail, not a sandbox. Complex shell syntax, pipelines, redirects, substitutions, script arguments, or rules containing shell syntax use conservative substring matching and can still prompt on literal text. Generated commands, flag-order variants, and commands run through other tools are not fully understood; keep `allow` patterns specific. Bash path checks remain textual, so a separate earlier `cd ~/.pi/agent` followed by `echo x > gate.json` may not be recognized.
+pi-gate is a guard rail, not a sandbox. Complex shell syntax may prompt on literal text. Generated commands, changes of directory, and other tools may escape detection. Keep `allow` rules specific.
 
 ## Usage
 
@@ -52,6 +52,7 @@ In Herdr-managed panes, install Herdr's Pi integration with `herdr integration i
 
 ## Configuration notes
 
+- Patterns must contain 1–1,024 UTF-16 code units. Invalid rules are skipped, and only the first 1,000 valid rules in JavaScript enumeration order are loaded. Integer-like keys that are valid array indices come first in numeric order; other keys retain their file order.
 - `promptTimeoutMs` defaults to 30 seconds and accepts up to one day. Increase it if you need more time to approve calls.
 - Set `PI_CODING_AGENT_DIR` if your Pi configuration lives outside `~/.pi/agent`.
 - Legacy `pi-gate.json` is used only when `gate.json` is absent. To migrate, rename it to `gate.json`; existing files are never overwritten automatically.

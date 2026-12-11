@@ -37,7 +37,17 @@ curl() {
 function verify(replies: string) {
   const temp = mkdtempSync(join(tmpdir(), "pi-npm-visibility-"));
   try {
-    const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", `${mocks}\n${verification}`], {
+    // Keep local Bash startup files out of the mocked workflow's output.
+    const args = [
+      "--noprofile",
+      "--norc",
+      "-e",
+      "-o",
+      "pipefail",
+      "-c",
+      `${mocks}\n${verification}`,
+    ];
+    const result = spawnSync("bash", args, {
       encoding: "utf8",
       timeout: 5000,
       env: {

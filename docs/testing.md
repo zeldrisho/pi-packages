@@ -4,13 +4,13 @@ Use this guide for opt-in end-to-end checks against real models, networks, and e
 
 ## Isolate the Pi process
 
-Start from the repository root so relative paths resolve to the local packages. Disable ambient extension, skill, prompt-template, theme, context-file, and MCP discovery. Load the provider and only the extensions under test explicitly; this example tests fetch:
+Start from the repository root so relative paths resolve to the local packages. Disable ambient extension, skill, prompt-template, theme, MCP, and context-file discovery. Load the provider and only the extensions under test explicitly; this example tests fetch:
 
 ```bash
 cache_dir=$(mktemp -d)
 
 XDG_CACHE_HOME="$cache_dir" pi --no-session --no-extensions --no-skills --no-prompt-templates \
-  --no-themes --no-context-files --no-mcp \
+  --no-themes --no-mcp --no-context-files \
   -e ./packages/pi-opencode-free \
   -e ./packages/pi-web-fetch \
   --theme ./packages/pi-catppuccin/themes --use-theme catppuccin-mocha --model <model>
@@ -22,16 +22,18 @@ This starts an interactive session. Inspect tool output and use the expand short
 
 The example loads the local `pi-catppuccin` theme explicitly. The theme affects interactive rendering, not JSON events. Add other local extensions with `-e` only when they are under test.
 
-`--no-extensions` blocks discovered extensions, while each `-e` loads the named local package. `--no-context-files` prevents repository `AGENTS.md` files and similar context from changing the test. Use the temporary `XDG_CACHE_HOME` so stale persistent cache entries cannot mask a failure. Built-in tools remain available. If testing Gate, its existing configuration still applies; inspect or isolate it before running.
+`--no-extensions` blocks discovered extensions, while each `-e` loads the named local package. Use the temporary `XDG_CACHE_HOME` so stale persistent cache entries cannot mask a failure. Built-in tools remain available. If testing Gate, its existing configuration still applies; inspect or isolate it before running.
 
-Web search requires `BRAVE_SEARCH_API_KEY` in the environment. Never put credentials in the prompt, committed files, or captured output.
+Web search requires `BRAVE_SEARCH_API_KEY`. Never put credentials in the prompt, committed files, or captured output.
+
+See [Use Varlock for Brave keys](varlock.md) for setup and private key entry. To use that setup, replace `pi` in the launch command with `varlock run -p "$HOME/.config/varlock/pi/" --inject vars -- pi`. Redaction is not isolation: Pi, its extensions, and child processes can read injected keys.
 
 ## Choose a model
 
 Ask the user which model to use before running a live check. Do not assume a model name or silently fall back to a default. List the models exposed by the local provider setup:
 
 ```bash
-pi --no-extensions --no-skills --no-prompt-templates --no-themes --no-context-files --no-mcp \
+pi --no-extensions --no-skills --no-prompt-templates --no-themes --no-mcp --no-context-files \
   -e ./packages/pi-opencode-free --list-models
 ```
 

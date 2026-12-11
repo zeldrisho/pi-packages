@@ -1,8 +1,7 @@
-import type { IncomingMessage } from "node:http";
 import { awaitWithAbort } from "../abort.ts";
 import type { CookieJar } from "./cookies.ts";
 import { validateRemoteUrl, type ValidatedTarget } from "./network-policy.ts";
-import { requestPinned, responseHeader } from "./network-transport.ts";
+import { requestPinned, responseHeader, type FetchResponse } from "./network-transport.ts";
 
 /** Maximum number of HTTP redirects to follow before aborting. */
 export const FETCH_MAX_REDIRECTS = 5;
@@ -30,7 +29,7 @@ export interface RedirectDependencies {
     signal: AbortSignal,
     headers?: Readonly<Record<string, string>>,
     options?: { method?: string; body?: string | Uint8Array },
-  ) => Promise<IncomingMessage>;
+  ) => Promise<FetchResponse>;
   random?: () => number;
   sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   /** Origin-scoped cookies for the current acquisition, including challenge handshakes. */
@@ -135,7 +134,7 @@ async function coordinatedRequest(
   signal: AbortSignal,
   headers: Readonly<Record<string, string>>,
   dependencies: RedirectDependencies,
-): Promise<IncomingMessage> {
+): Promise<FetchResponse> {
   const request =
     dependencies.request ??
     ((value, requestSignal, requestHeaders) =>
@@ -147,7 +146,7 @@ async function coordinatedRequest(
   // oxlint-disable-next-line no-useless-assignment -- the update feeds the next retry iteration
   for (let attempt = 0; ; attempt += 1) {
     const release = await acquireOrigin(target.url.origin, signal);
-    let response: IncomingMessage;
+    let response: FetchResponse;
     const cookieHeader = dependencies.cookies?.headerFor(target.url);
 
     const headersWithUserAgent = dependencies.userAgent
@@ -193,7 +192,7 @@ export async function requestFollowingRedirects(
   signal: AbortSignal,
   dependencies: RedirectDependencies = {},
   headers: Readonly<Record<string, string>> = {},
-): Promise<{ target: ValidatedTarget; response: IncomingMessage }> {
+): Promise<{ target: ValidatedTarget; response: FetchResponse }> {
   const validateUrl = dependencies.validateUrl ?? validateRemoteUrl;
   let target = await awaitWithAbort(validateUrl(value), signal);
   let requestHeaders = headers;

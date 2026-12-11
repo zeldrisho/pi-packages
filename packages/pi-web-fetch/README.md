@@ -23,17 +23,21 @@ The `web_fetch` tool accepts public HTTP and HTTPS URLs and supports HTML, Markd
 | `query`   | Optional; selects matching sections from a long page. Sections remain in source order.                                                                                                 |
 | `offset`  | Optional character offset for continuing through extracted content. Offsets apply to the selected tab or focused view, if any. Otherwise an offset takes precedence over the fragment. |
 
-When a page exposes a supported tab selector, a query parameter such as `?tab=cli` can show the selected tab and shared content. A fragment such as `#charts-week` can select just its panel when the page links to it from an unambiguous tab group. The output notes that other tabs were omitted. Remove the tab parameter or fragment to see the full extracted page. Continuation offsets apply to the selected view.
+On supported pages, a URL such as `?tab=cli` or `#charts-week` can select a tab. Remove the tab parameter or fragment for the full extracted page.
 
-Output is bounded to 6,000 characters by default. For long pages, use the returned `nextOffset` with the same URL and query to continue. Queries use approximate word matching and relevance selection; dotted identifiers in longer queries, and standalone dotted or hyphenated identifiers and flags, are matched literally. Focus can omit relevant content, so omit the query when completeness matters. Pi's preview is collapsed by default; press `Ctrl+O` to expand it.
+Output is limited to 6,000 characters by default. To continue, reuse the URL and query with the returned `nextOffset`. Query matching can omit relevant sections; leave `query` unset when completeness matters. Press `Ctrl+O` to expand Pi's preview.
 
-For example, a URL such as `https://github.com/zeldrisho/pi-packages/blob/main/packages/pi-web-fetch/README.md#usage` starts at the matching heading. GitHub `blob` links, GitLab.com file links, and bare gists are converted to raw source URLs; GitHub repository roots use their README. GitHub directory listings are not supported.
+Append a fragment such as `#usage` to start at a matching heading. On supported code hosts, repository file links and standalone snippets return raw source, and repository roots can return their README. Directory listings are not supported.
 
 ### Page alternatives and bot challenges
 
-The tool prefers Markdown when sites offer it, including advertised alternatives and documented Next.js and Vercel documentation endpoints, and can discover `/llms.txt` indexes. An index URL appears in the result when found; follow it if the page is insufficient. Pages that render entirely with JavaScript can return their authored no-JavaScript overview when one exists; the result says so, and script-rendered content remains unavailable. The tool can solve Anubis and supported AWS WAF proof-of-work challenges. If an AWS WAF or Cloudflare challenge remains blocked, it may fall back to the site's documentation index.
+The tool prefers Markdown when sites offer it through an advertised alternative or a supported documentation endpoint. If the result lists an `/llms.txt` index, follow it to find related pages. Pages that need JavaScript may return their authored no-JavaScript overview instead; script-rendered content remains unavailable.
 
-Supported Reddit challenges can be solved or fall back to its public feed, whose comments may be incomplete and lack thread hierarchy. Comment permalinks do not use the feed fallback. Packit Copr job pages can return their public API data without an API key, and empty Swagger UI pages can return an advertised same-origin specification; result metadata identifies the substitute and its URL. Unsupported challenges and JavaScript CAPTCHAs return a blocked result; there is no browser fallback.
+The tool can handle supported Anubis and AWS WAF proof-of-work challenges. An unresolved AWS WAF or Cloudflare challenge may return the site's documentation index. A blocked discussion on a supported forum may return its public feed. Feed comments can be incomplete and flat, and comment permalinks do not use the feed.
+
+If a client challenge blocks a supported package project page or a PyPI release page, the tool can show the package description and metadata from the registry’s public API instead. No browser or API key is required.
+
+Supported build job pages can return public API data without an API key. An empty API documentation page can return its advertised same-origin specification. Results identify substitute sources. Unsupported challenges and JavaScript CAPTCHAs return a blocked result.
 
 ### Caching
 

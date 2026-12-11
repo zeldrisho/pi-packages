@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.3] - 2026-12-11
+
+### Fixed
+
+- Improve compatibility with HTTPS sites by preferring HTTP/2 and falling back to HTTP/1.1 when needed.
+- Show simple HTML tables embedded in Markdown as readable tables instead of raw tags, including `.md` and `.markdown` files served as plain text or generic binary data.
+- Show package descriptions from a supported registry's public API when a project or release page returns a client challenge.
+
 ## [0.18.2] - 2026-12-01
 
 ### Fixed
@@ -405,7 +413,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add bounded public page fetching ([b979496](https://github.com/zeldrisho/pi-packages/commit/b979496b32de1cead172ba570307e4a4a7b3421d))
 
-[Unreleased]: https://github.com/zeldrisho/pi-packages/compare/pi-web-fetch-v0.18.2...HEAD
+[Unreleased]: https://github.com/zeldrisho/pi-packages/compare/pi-web-fetch-v0.18.3...HEAD
+[0.18.3]: https://github.com/zeldrisho/pi-packages/compare/pi-web-fetch-v0.18.2...pi-web-fetch-v0.18.3
 [0.18.2]: https://github.com/zeldrisho/pi-packages/compare/pi-web-fetch-v0.18.1...pi-web-fetch-v0.18.2
 [0.18.1]: https://github.com/zeldrisho/pi-packages/compare/pi-web-fetch-v0.18.0...pi-web-fetch-v0.18.1
 [0.18.0]: https://github.com/zeldrisho/pi-packages/compare/pi-web-fetch-v0.17.1...pi-web-fetch-v0.18.0
