@@ -1,6 +1,7 @@
 import { parseHTML } from "linkedom";
 import { acquisitionAdmission } from "./admission.ts";
 import {
+  isMarkdownContent,
   lineFragmentOffsets,
   markdownFragmentOffsets,
   normalizeGitHubRawUrl,
@@ -281,7 +282,7 @@ async function documentFromDecoded(
   extractHtml: typeof extractHtmlToMarkdown,
   allowEmptyContent: boolean,
 ): Promise<CompleteDocument> {
-  const { raw, contentType, contentTypeHeader } = body;
+  const { raw, contentType } = body;
 
   if (!raw.trim() && !allowEmptyContent) {
     throw new Error("web_fetch: Page has no extractable content.");
@@ -337,9 +338,7 @@ async function documentFromDecoded(
     markdown = formatted?.markdown ?? raw;
     sourceLanguage = formatted?.language;
 
-    const markdownContent = /\bmarkdown\b|\.md(?:$|[?#])/i.test(
-      contentTypeHeader + target.url.pathname,
-    );
+    const markdownContent = isMarkdownContent(contentType, target.url.pathname);
 
     if (contentType.startsWith("text/") || markdownContent) {
       fragmentOffsets = lineFragmentOffsets(markdown);

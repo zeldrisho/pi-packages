@@ -35,7 +35,7 @@ The tool prefers Markdown when sites offer it through an advertised alternative 
 
 The tool can handle supported Anubis and AWS WAF proof-of-work challenges. An unresolved AWS WAF or Cloudflare challenge may return the site's documentation index. A blocked discussion on a supported forum may return its public feed. Feed comments can be incomplete and flat, and comment permalinks do not use the feed.
 
-If a supported package registry blocks a project or release page with a client challenge, the tool can show the package description and metadata from the registry’s public API instead. No browser or API key is required.
+If a client challenge blocks a supported package project page or a PyPI release page, the tool can show the package description and metadata from the registry’s public API instead. No browser or API key is required.
 
 Supported build job pages can return public API data without an API key. An empty API documentation page can return its advertised same-origin specification. Results identify substitute sources. Unsupported challenges and JavaScript CAPTCHAs return a blocked result.
 

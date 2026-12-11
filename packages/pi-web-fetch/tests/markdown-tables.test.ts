@@ -49,7 +49,20 @@ describe("HTML tables in Markdown", () => {
     );
   });
 
+  it.each([0, 1, 2, 3])("converts tables with %i leading spaces after prose", (spaces) => {
+    expect(normalizeMarkdownTables(`## Heading\n${" ".repeat(spaces)}${compact}\nAfter.`)).toBe(
+      "## Heading\n\n| Header |\n| --- |\n| Value |\n\nAfter.",
+    );
+  });
+
+  it("rejects opening backtick fences with backticks in the info string", () => {
+    const invalid = "`".repeat(64 * 1024) + "html`";
+    expect(normalizeMarkdownTables(`${invalid}\n${compact}`)).toContain("| Value |");
+  });
+
   it.each([
+    `<div>\n${compact}\n</div>`,
+    compact.replace("Value", "<code>one</code><code>two</code>"),
     `\`\`\`html\n${compact}\n\`\`\``,
     `~~~~html\n~~~\n${compact}\n~~~~`,
     `\`\`\`\`html\n\`\`\` comment\n${compact}\n\`\`\`\``,

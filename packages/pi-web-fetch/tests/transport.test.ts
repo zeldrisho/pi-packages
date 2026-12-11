@@ -243,19 +243,53 @@ describe("web_fetch transport", () => {
     const key = await readFile(new URL("./fixtures/http2-test-key.pem", import.meta.url), "utf8");
     const tlsOptions = { cert: certificate, key };
     let negotiated = "";
+    let pushEnabled: boolean | undefined;
+    let connections = 0;
+    const h1Requests: string[] = [];
+    const dispatched: string[] = [];
+    const h2Server = createSecureHttp2Server({ ...tlsOptions, allowHTTP1: true });
 
-    const h2Server = createSecureHttp2Server(tlsOptions);
-
-    h2Server.on("stream", (stream: ServerHttp2Stream) => {
+    h2Server.on("connection", () => {
+      connections += 1;
+    });
+    h2Server.on("session", (session) => {
+      session.on("remoteSettings", (settings) => {
+        pushEnabled = settings.enablePush;
+      });
+    });
+    h2Server.on("stream", (stream: ServerHttp2Stream, headers) => {
       const socket = stream.session?.socket;
       negotiated = String(socket && "alpnProtocol" in socket ? socket.alpnProtocol : "");
+      if (headers[":path"] === "/reset") {
+        const chunks: Buffer[] = [];
+        stream.on("data", (chunk: Buffer) => {
+          chunks.push(chunk);
+        });
+        stream.on("end", () => {
+          dispatched.push(`${headers[":method"]} ${Buffer.concat(chunks).toString()}`);
+          stream.session?.destroy();
+        });
+        return;
+      }
       stream.respond({ ":status": 200, "content-type": "text/plain" });
       stream.end("HTTP/2 over TLS");
     });
+    h2Server.on("request", (request, response) => {
+      if (request.httpVersionMajor === 2) return;
+      h1Requests.push(request.method ?? "");
+      response.end("Unexpected protocol fallback");
+    });
 
-    const h1Server = createHttpsServer(tlsOptions, (_request, response) => {
-      response.setHeader("content-type", "text/plain");
-      response.end("HTTP/1.1 fallback");
+    const h1Server = createHttpsServer(tlsOptions, (request, response) => {
+      request.setEncoding("utf8");
+      let body = "";
+      request.on("data", (chunk: string) => {
+        body += chunk;
+      });
+      request.on("end", () => {
+        response.setHeader("content-type", "text/plain");
+        response.end(`${request.method} ${body}`);
+      });
     });
 
     for (const server of [h2Server, h1Server]) {
@@ -275,6 +309,17 @@ describe("web_fetch transport", () => {
       // SAFETY: Both servers have successfully listened on TCP ports above.
       const h1Address = h1Server.address() as AddressInfo;
 
+      await expect(
+        requestPinned(
+          {
+            url: new URL(`https://h2-test.invalid:${h2Address.port}/cancelled`),
+            address: "127.0.0.1",
+            family: 4,
+          },
+          AbortSignal.abort(),
+        ),
+      ).rejects.toMatchObject({ name: "AbortError" });
+
       const h2Response = await requestPinned(
         {
           url: new URL(`https://h2-test.invalid:${h2Address.port}/tls`),
@@ -288,6 +333,7 @@ describe("web_fetch transport", () => {
       expect(h2Response.statusCode).toBe(200);
       expect(h2Response.httpVersion).toBe("2.0");
       expect(negotiated).toBe("h2");
+      expect(pushEnabled).toBe(false);
       expect(new TextDecoder().decode(await readResponseBytes(h2Response, 1024, signal))).toBe(
         "HTTP/2 over TLS",
       );
@@ -300,13 +346,27 @@ describe("web_fetch transport", () => {
           addresses: ["127.0.0.1"],
         },
         signal,
+        { method: "POST", body: "HTTP/1.1 fallback" },
       );
 
       expect(h1Response.statusCode).toBe(200);
       expect(h1Response.httpVersion).toBe("1.1");
       expect(new TextDecoder().decode(await readResponseBytes(h1Response, 1024, signal))).toBe(
-        "HTTP/1.1 fallback",
+        "POST HTTP/1.1 fallback",
       );
+
+      const resetTarget = {
+        url: new URL(`https://h2-test.invalid:${h2Address.port}/reset`),
+        address: "127.0.0.1",
+        family: 4 as const,
+      };
+      await expect(
+        requestPinned(resetTarget, signal, { method: "POST", body: "only once" }),
+      ).rejects.toThrow();
+      await expect(requestPinned(resetTarget, signal)).rejects.toThrow();
+      expect(dispatched).toEqual(["POST only once", "GET "]);
+      expect(h1Requests).toEqual([]);
+      expect(connections).toBe(3);
     } finally {
       setDefaultCACertificates(defaultCertificates);
 

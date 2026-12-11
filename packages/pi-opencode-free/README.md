@@ -25,7 +25,7 @@ The model list refreshes when you open `/model`. If discovery is unavailable, th
 
 ## Long sessions
 
-Long sessions and `/tree` branch summaries may be summarized in parts to fit the model's context window. You keep your selected model and thinking level. If the extension cannot produce a summary, Pi handles compaction as usual. **No summary** in `/tree` is unchanged.
+Long sessions and `/tree` branch summaries may be summarized in parts to fit the model's context window. You keep your selected model and thinking level. Most summary failures defer to Pi. If the final summary still hits the output limit after a retry, compaction or branch navigation is cancelled without saving a partial summary. **No summary** in `/tree` is unchanged.
 
 ## Usage limits
 

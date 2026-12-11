@@ -54,12 +54,11 @@ function abortedError(): Error {
 
 /**
  * Marks a failure that happened before an HTTP/2 request was sent, which is
- * safe to retry over HTTP/1.1. Failures after the request was sent surface as-is
- * so a non-idempotent request is never replayed.
+ * safe to retry over HTTP/1.1. No stream is opened unless TLS selected HTTP/2.
  */
 class Http2UnavailableError extends Error {
-  constructor(message: string, options?: { cause?: unknown }) {
-    super(message, options);
+  constructor(message: string) {
+    super(message);
     this.name = "Http2UnavailableError";
   }
 }
@@ -194,125 +193,96 @@ async function requestHttp2Once(
 
   if (family !== 4 && family !== 6) throw new Error(`web_fetch could not resolve ${address}.`);
 
-  const port = Number(target.url.port || (target.url.protocol === "https:" ? 443 : 80));
-  // TLS verifies the original hostname, but an IP-literal URL has no SNI name
-  // and must be validated against the pinned address instead.
+  if (signal.aborted) throw abortedError();
+
+  const secure = target.url.protocol === "https:";
+  const port = Number(target.url.port || (secure ? 443 : 80));
+  // Verify the original hostname, or the pinned address for an IP literal.
   const hostname = target.url.hostname.replaceAll(/^\[|\]$/g, "");
   const servername = isIP(hostname) ? undefined : hostname;
-  const session = http2Connect(target.url.origin, {
-    createConnection: () => {
-      if (target.url.protocol !== "https:") return netConnect({ host: address, family, port });
-
-      const tlsOptions: ConnectionOptions = {
-        host: address,
-        port,
-        ALPNProtocols: ["h2"],
-      };
-
-      if (servername) tlsOptions.servername = servername;
-
-      return tlsConnect(tlsOptions);
-    },
-  });
-
-  // A request without a body can be retried over HTTP/1.1 when HTTP/2 is not
-  // available. Non-idempotent requests surface their failure instead.
-  const replayable = body === undefined && (method === "GET" || method === "HEAD");
 
   return await new Promise((resolve, reject) => {
-    const controller = new AbortController();
-    let attemptExpired = false;
+    let socket: ReturnType<typeof netConnect> | undefined;
+    let session: ClientHttp2Session | undefined;
     let settled = false;
-    let stream: ClientHttp2Stream | undefined;
-
-    const timer = setTimeout(() => {
-      attemptExpired = true;
-      controller.abort();
-    }, attemptTimeoutMs);
-
-    const forwardAbort = () => controller.abort();
-
-    if (signal.aborted) controller.abort();
-    else signal.addEventListener("abort", forwardAbort, { once: true });
 
     const finish = (callback: () => void) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      signal.removeEventListener("abort", forwardAbort);
+      signal.removeEventListener("abort", abort);
       callback();
     };
 
-    const unreachableError = () =>
-      new Error(`web_fetch could not reach ${address} within ${attemptTimeoutMs} ms.`);
-
-    const fail = (error: Error, fallbackable: boolean) => {
-      finish(() =>
-        reject(fallbackable ? new Http2UnavailableError(error.message, { cause: error }) : error),
-      );
-      session.destroy();
+    const fail = (error: Error) => {
+      finish(() => reject(error));
+      if (session) session.destroy();
+      else socket?.destroy();
     };
 
-    controller.signal.addEventListener(
-      "abort",
-      () => fail(attemptExpired ? unreachableError() : abortedError(), false),
-      { once: true },
-    );
-
-    session.on("error", (error) => {
-      fail(
-        new Http2UnavailableError(
-          `web_fetch could not negotiate HTTP/2 with ${target.url.hostname}.`,
-          {
-            cause: error,
-          },
-        ),
-        replayable,
-      );
-    });
-
-    try {
-      stream = session.request(http2RequestHeaders(target, method, headers, body));
-    } catch (error) {
-      fail(
-        new Http2UnavailableError("web_fetch could not start an HTTP/2 request.", { cause: error }),
-        true,
-      );
+    const abort = () => fail(abortedError());
+    const timer = setTimeout(() => {
+      fail(new Error(`web_fetch could not reach ${address} within ${attemptTimeoutMs} ms.`));
+    }, attemptTimeoutMs);
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) {
+      abort();
       return;
     }
 
-    stream.once("response", (responseHeaders) => {
-      const status = Number(responseHeaders[":status"] ?? 0);
+    const start = (connection: ReturnType<typeof netConnect>) => {
+      if (settled) return;
+      try {
+        const connectedSession = http2Connect(target.url.origin, {
+          createConnection: () => connection,
+          settings: { enablePush: false },
+        });
+        session = connectedSession;
+        connectedSession.on("error", fail);
+        const stream = connectedSession.request(http2RequestHeaders(target, method, headers, body));
+        stream.once("error", fail);
+        stream.once("close", () => {
+          if (!settled) fail(new Error("HTTP/2 stream closed before response headers."));
+        });
+        stream.once("response", (responseHeaders) => {
+          const status = Number(responseHeaders[":status"] ?? 0);
 
-      if (!Number.isInteger(status) || status < 100) {
-        fail(new Error("web_fetch received an invalid HTTP/2 response status."), false);
-        return;
+          if (!Number.isInteger(status) || status < 100) {
+            fail(new Error("web_fetch received an invalid HTTP/2 response status."));
+            return;
+          }
+
+          finish(() => resolve(http2Response(stream, responseHeaders, connectedSession)));
+        });
+        stream.end(body);
+      } catch (error) {
+        fail(new Error("web_fetch could not start an HTTP/2 request.", { cause: error }));
       }
+    };
 
-      if (settled) {
-        stream.destroy();
-        return;
-      }
-
-      finish(() => resolve(http2Response(stream, responseHeaders, session)));
-      stream.once("error", () => session.destroy());
+    if (secure) {
+      const tlsOptions: ConnectionOptions = {
+        host: address,
+        port,
+        ALPNProtocols: ["h2", "http/1.1"],
+      };
+      if (servername) tlsOptions.servername = servername;
+      const tlsSocket = tlsConnect(tlsOptions, () => {
+        if (tlsSocket.alpnProtocol === "h2") start(tlsSocket);
+        else {
+          fail(new Http2UnavailableError(`web_fetch could not negotiate HTTP/2 with ${hostname}.`));
+        }
+      });
+      socket = tlsSocket;
+    } else {
+      socket = netConnect({ host: address, family, port }, () => {
+        if (socket) start(socket);
+      });
+    }
+    socket.on("error", fail);
+    socket.once("close", () => {
+      if (!settled) fail(new Error("HTTP/2 connection closed before response headers."));
     });
-
-    stream.once("error", (error) => {
-      const fallbackable = replayable && !settled;
-      fail(
-        fallbackable
-          ? new Http2UnavailableError("web_fetch could not complete the HTTP/2 handshake.", {
-              cause: error,
-            })
-          : error instanceof Error
-            ? error
-            : new Error("HTTP/2 request failed."),
-        fallbackable,
-      );
-    });
-
-    stream.end(body);
   });
 }
 
@@ -445,7 +415,7 @@ export interface RequestPinnedOptions {
   attemptTimeoutMs?: number;
   /**
    * Protocol preference. `auto` uses HTTP/2 for HTTPS and falls back to HTTP/1.1
-   * when the connection or negotiation fails before a request is sent.
+   * when TLS succeeds but does not select HTTP/2, before a request is sent.
    */
   transport?: RequestTransport;
   /** Additional fixed request headers, used for conditional cache revalidation. */

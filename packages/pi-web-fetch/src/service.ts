@@ -15,7 +15,11 @@ import {
   type CompleteDocument,
 } from "./document/content.ts";
 import { revalidateCompleteDocument, type FetchRemoteDependencies } from "./acquisition/fetch.ts";
-import { lineFragmentOffsets, markdownFragmentOffsets } from "./acquisition/fetch-metadata.ts";
+import {
+  isMarkdownContent,
+  lineFragmentOffsets,
+  markdownFragmentOffsets,
+} from "./acquisition/fetch-metadata.ts";
 import { fetchDocumentWithLlmsTxtSupport } from "./acquisition/llms.ts";
 import { pypiProject } from "./acquisition/pypi.ts";
 import { extractHtmlToMarkdown, filterAndroidBomHtml } from "./document/extract.ts";
@@ -694,7 +698,7 @@ export async function executeWebFetch(
       links: undefined,
       fragmentOffsets: undefined,
     };
-  } else if (/^(?:text|application)\/(?:x-)?markdown$/.test(document.contentType)) {
+  } else if (isMarkdownContent(document.contentType, URL.parse(document.url)?.pathname ?? "")) {
     // Derive a view before fragment selection, focusing, and pagination. Cached source stays intact.
     const markdown = normalizeMarkdownTables(document.markdown);
 

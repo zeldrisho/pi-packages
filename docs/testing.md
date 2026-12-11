@@ -4,13 +4,13 @@ Use this guide for opt-in end-to-end checks against real models, networks, and e
 
 ## Isolate the Pi process
 
-Start from the repository root so relative paths resolve to the local packages. Disable ambient extension, skill, prompt-template, theme, and MCP discovery. Load the provider and only the extensions under test explicitly; this example tests fetch:
+Start from the repository root so relative paths resolve to the local packages. Disable ambient extension, skill, prompt-template, theme, MCP, and context-file discovery. Load the provider and only the extensions under test explicitly; this example tests fetch:
 
 ```bash
 cache_dir=$(mktemp -d)
 
 XDG_CACHE_HOME="$cache_dir" pi --no-session --no-extensions --no-skills --no-prompt-templates \
-  --no-themes --no-mcp \
+  --no-themes --no-mcp --no-context-files \
   -e ./packages/pi-opencode-free \
   -e ./packages/pi-web-fetch \
   --theme ./packages/pi-catppuccin/themes --use-theme catppuccin-mocha --model <model>
@@ -33,7 +33,7 @@ See [Use Varlock for Brave keys](varlock.md) for setup and private key entry. To
 Ask the user which model to use before running a live check. Do not assume a model name or silently fall back to a default. List the models exposed by the local provider setup:
 
 ```bash
-pi --no-extensions --no-skills --no-prompt-templates --no-themes --no-mcp \
+pi --no-extensions --no-skills --no-prompt-templates --no-themes --no-mcp --no-context-files \
   -e ./packages/pi-opencode-free --list-models
 ```
 

@@ -68,48 +68,55 @@ function recordingDependencies(respond: (href: string) => IncomingMessage) {
 }
 
 describe("documentation Markdown", () => {
-  it("shows embedded HTML tables in negotiated Markdown before focusing or resolving anchors", async () => {
-    const url = "https://markdown-table.example/engines/chrome";
-    const markdown = [
-      "# Chrome",
-      "",
-      "## Binary Discovery",
-      "",
-      "<table><thead><tr><th>Platform</th><th>Locations checked</th></tr></thead><tbody><tr><td>Linux</td><td><code>chromium</code> in PATH</td></tr></tbody></table>",
-      "",
-      "## Usage",
-      "",
-      "Launch the default browser.",
-    ].join("\n");
-    const { dependencies, requests } = recordingDependencies((href) =>
-      href === url
-        ? fakeResponse(200, "text/markdown", markdown)
-        : fakeResponse(404, "text/plain", ""),
-    );
+  it.each([
+    ["chrome", "text/markdown"],
+    ["README.md", "text/plain"],
+    ["README.markdown", "application/octet-stream"],
+  ])(
+    "shows embedded HTML tables in %s (%s) before focusing or resolving anchors",
+    async (file, contentType) => {
+      const url = `https://markdown-table.example/engines/${file}`;
+      const markdown = [
+        "# Chrome",
+        "",
+        "## Binary Discovery",
+        "",
+        "<table><thead><tr><th>Platform</th><th>Locations checked</th></tr></thead><tbody><tr><td>Linux</td><td><code>chromium</code> in PATH</td></tr></tbody></table>",
+        "",
+        "## Usage",
+        "",
+        "Launch the default browser.",
+      ].join("\n");
+      const { dependencies, requests } = recordingDependencies((href) =>
+        href === url
+          ? fakeResponse(200, contentType, markdown)
+          : fakeResponse(404, "text/plain", ""),
+      );
 
-    const focused = await executeWebFetch(
-      { url, query: "binary discovery locations" },
-      undefined,
-      undefined,
-      dependencies,
-    );
-    expect(focused.structuredContent).toMatchObject({
-      markdown: expect.stringContaining("| Linux | `chromium` in PATH |"),
-    });
-    expect(focused.content[0].text).not.toContain("<table>");
+      const focused = await executeWebFetch(
+        { url, query: "binary discovery locations" },
+        undefined,
+        undefined,
+        dependencies,
+      );
+      expect(focused.structuredContent).toMatchObject({
+        markdown: expect.stringContaining("| Linux | `chromium` in PATH |"),
+      });
+      expect(focused.content[0].text).not.toContain("<table>");
 
-    const anchored = await executeWebFetch(
-      { url: `${url}#usage` },
-      undefined,
-      undefined,
-      dependencies,
-    );
-    expect(anchored.structuredContent).toMatchObject({
-      cacheStatus: "hit",
-      markdown: expect.stringMatching(/^## Usage\n\nLaunch the default browser\./),
-    });
-    expect(requests.filter((href) => href === url)).toHaveLength(1);
-  });
+      const anchored = await executeWebFetch(
+        { url: `${url}#usage` },
+        undefined,
+        undefined,
+        dependencies,
+      );
+      expect(anchored.structuredContent).toMatchObject({
+        cacheStatus: "hit",
+        markdown: expect.stringMatching(/^## Usage\n\nLaunch the default browser\./),
+      });
+      expect(requests.filter((href) => href === url)).toHaveLength(1);
+    },
+  );
 
   it("limits documented endpoints to known HTTPS documentation routes", () => {
     expect(documentationMarkdownUrl("https://nextjs.org/docs/app/x?tab=one#heading")?.href).toBe(

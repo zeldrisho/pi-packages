@@ -69,6 +69,14 @@ export function normalizeGitHubRawUrl(rawUrl: string): string {
   }
 }
 
+export function isMarkdownContent(contentType: string, pathname: string): boolean {
+  return (
+    /^(?:text|application)\/(?:x-)?markdown$/.test(contentType) ||
+    ((contentType === "text/plain" || contentType === "application/octet-stream") &&
+      /\.(?:md|markdown)$/i.test(pathname))
+  );
+}
+
 /** Indexes GitHub-style Markdown heading slugs without treating fenced examples as headings. */
 export function markdownFragmentOffsets(markdown: string) {
   const offsets: Record<string, number> = {};

@@ -36,7 +36,7 @@ Rules match command text and have one of three actions:
 - `block`: deny without asking;
 - `allow`: explicitly permit matches fully contained within its matching text.
 
-Simple commands match case-insensitively on whole words, ignoring repeated whitespace. Restrictive flag and numeric rules can also match prefixes (`rm -rf` gates `rm -rfv`). Comments and literal text printed by `echo` or `printf` do not trigger unrelated rules. An `allow` overrides only matches it covers in the same simple command; otherwise `block` wins over `prompt`. Unmatched commands are allowed.
+With only simple rules, simple commands match case-insensitively on whole words, ignoring repeated whitespace. Restrictive flag and numeric rules can also match prefixes (`rm -rf` gates `rm -rfv`). Comments and literal text printed by `echo` or `printf` do not trigger unrelated rules in this mode, and an `allow` overrides only matches it covers in the same simple command. If any rule contains shell syntax, all rules use substring matching, including `allow` rules, so even comments or text printed by an unrelated command can match. When no `allow` covers a match, `block` wins over `prompt`. Unmatched commands are allowed.
 
 pi-gate is a guard rail, not a sandbox. Complex shell syntax may prompt on literal text. Generated commands, changes of directory, and other tools may escape detection. Keep `allow` rules specific.
 
@@ -50,6 +50,7 @@ In Herdr-managed panes, install Herdr's Pi integration with `herdr integration i
 
 ## Configuration notes
 
+- Patterns must contain 1–1,024 UTF-16 code units. Invalid rules are skipped, and only the first 1,000 valid rules are loaded.
 - `promptTimeoutMs` defaults to 30 seconds and accepts up to one day. Increase it if you need more time to approve calls.
 - Set `PI_CODING_AGENT_DIR` if your Pi configuration lives outside `~/.pi/agent`.
 - Legacy `pi-gate.json` is used only when `gate.json` is absent. To migrate, rename it to `gate.json`; existing files are never overwritten automatically.
