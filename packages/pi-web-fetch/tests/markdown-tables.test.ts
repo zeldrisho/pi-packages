@@ -60,8 +60,24 @@ describe("HTML tables in Markdown", () => {
     expect(normalizeMarkdownTables(`${invalid}\n${compact}`)).toContain("| Value |");
   });
 
+  it("converts tables after inline HTML and ignores empty code elements", () => {
+    const input = `<kbd>Enter</kbd>\n${compact.replace("Value", "<code></code><code>Value</code><code></code>")}`;
+    expect(normalizeMarkdownTables(input)).toBe(
+      "<kbd>Enter</kbd>\n\n| Header |\n| --- |\n| `Value` |",
+    );
+  });
+
+  it("resumes conversion after a list ends", () => {
+    const input = `- item\n  \`\`\`html\n  ${compact}\n  \`\`\`\n\n${compact}`;
+    expect(normalizeMarkdownTables(input)).toBe(
+      input.replace(/<table>[^\n]+$/, "| Header |\n| --- |\n| Value |"),
+    );
+  });
+
   it.each([
     `<div>\n${compact}\n</div>`,
+    `- \`\`\`html\n  ${compact}\n  \`\`\``,
+    `1. item\n\n   ${compact}`,
     compact.replace("Value", "<code>one</code><code>two</code>"),
     `\`\`\`html\n${compact}\n\`\`\``,
     `~~~~html\n~~~\n${compact}\n~~~~`,

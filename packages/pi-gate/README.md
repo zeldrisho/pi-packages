@@ -36,7 +36,9 @@ Rules match command text and have one of three actions:
 - `block`: deny without asking;
 - `allow`: explicitly permit matches fully contained within its matching text.
 
-With only simple rules, simple commands match case-insensitively on whole words, ignoring repeated whitespace. Restrictive flag and numeric rules can also match prefixes (`rm -rf` gates `rm -rfv`). Comments and literal text printed by `echo` or `printf` do not trigger unrelated rules in this mode, and an `allow` overrides only matches it covers in the same simple command. If any rule contains shell syntax, all rules use substring matching, including `allow` rules, so even comments or text printed by an unrelated command can match. When no `allow` covers a match, `block` wins over `prompt`. Unmatched commands are allowed.
+With only simple rules, simple commands match case-insensitively on whole words, ignoring repeated whitespace. Flag and numeric suffixes can also match prefixes for `prompt` and `block` rules, but not for `allow` rules. Comments and literal text printed by `echo` or `printf` do not trigger unrelated rules in this mode, and an `allow` overrides only matches it covers in the same simple command.
+
+All rules use substring matching if any rule contains shell syntax or the command is too complex to recognize. Examples include expansions, grouping, a single pipe, unterminated quotes, line continuations, quoted words with spaces outside `echo` or `printf`, and commands longer than 65,536 UTF-16 code units. In this mode even comments or printed text can match, and a broader `allow` substring can override a `block` if it fully covers the blocked match. When no `allow` covers a match, `block` wins over `prompt`. Unmatched commands are allowed.
 
 pi-gate is a guard rail, not a sandbox. Complex shell syntax may prompt on literal text. Generated commands, changes of directory, and other tools may escape detection. Keep `allow` rules specific.
 
@@ -50,7 +52,7 @@ In Herdr-managed panes, install Herdr's Pi integration with `herdr integration i
 
 ## Configuration notes
 
-- Patterns must contain 1–1,024 UTF-16 code units. Invalid rules are skipped, and only the first 1,000 valid rules are loaded.
+- Patterns must contain 1–1,024 UTF-16 code units. Invalid rules are skipped, and only the first 1,000 valid rules in JavaScript enumeration order are loaded. Integer-like keys that are valid array indices come first in numeric order; other keys retain their file order.
 - `promptTimeoutMs` defaults to 30 seconds and accepts up to one day. Increase it if you need more time to approve calls.
 - Set `PI_CODING_AGENT_DIR` if your Pi configuration lives outside `~/.pi/agent`.
 - Legacy `pi-gate.json` is used only when `gate.json` is absent. To migrate, rename it to `gate.json`; existing files are never overwritten automatically.

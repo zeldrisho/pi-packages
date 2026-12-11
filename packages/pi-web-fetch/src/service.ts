@@ -25,7 +25,13 @@ import { pypiProject } from "./acquisition/pypi.ts";
 import { extractHtmlToMarkdown, filterAndroidBomHtml } from "./document/extract.ts";
 import { focusMarkdown, type FocusDetails } from "./document/focus.ts";
 import { isCachedOpenapi } from "./document/openapi.ts";
-import { fragmentTabId, resolveFragmentOffset, urlWithoutFragment } from "./document/fragments.ts";
+import {
+  fragmentTabId,
+  isSourceLineFragment,
+  resolveFragmentOffset,
+  urlFragment,
+  urlWithoutFragment,
+} from "./document/fragments.ts";
 import { normalizeMarkdownTables } from "./document/markdown-tables.ts";
 import { InflightCoalescer } from "./inflight";
 import { createDocumentOutline, type DocumentOutline } from "./document/outline.ts";
@@ -547,6 +553,7 @@ export async function executeWebFetch(
 
   const displayRequestedUrl = redactUrlForDisplay(params.url);
   const sourceUrl = urlWithoutFragment(params.url);
+  const sourceLineFragment = isSourceLineFragment(urlFragment(params.url));
   const fragmentTab = fragmentTabId(params.url);
   const bomVersion = androidBomVersionQuery(sourceUrl, params.query);
 
@@ -556,8 +563,9 @@ export async function executeWebFetch(
   const parsedSource = safeUrl(sourceUrl);
 
   if (parsedSource?.searchParams.has("tab")) cacheDimensions.surfaceExtraction = 1;
-  // Older PyPI entries may contain a client challenge misidentified as page content.
-  if (parsedSource && pypiProject(parsedSource)) cacheDimensions.pypiFallback = 1;
+  // Older PyPI entries may contain challenge prose or substitute the wrong release.
+  const project = parsedSource && pypiProject(parsedSource);
+  if (project) cacheDimensions.pypiFallback = project.version ? 2 : 1;
 
   if (bomVersion) cacheDimensions.androidBomVersion = bomVersion;
 
@@ -698,7 +706,10 @@ export async function executeWebFetch(
       links: undefined,
       fragmentOffsets: undefined,
     };
-  } else if (isMarkdownContent(document.contentType, URL.parse(document.url)?.pathname ?? "")) {
+  } else if (
+    !sourceLineFragment &&
+    isMarkdownContent(document.contentType, URL.parse(document.url)?.pathname ?? "")
+  ) {
     // Derive a view before fragment selection, focusing, and pagination. Cached source stays intact.
     const markdown = normalizeMarkdownTables(document.markdown);
 
@@ -765,7 +776,7 @@ export async function executeWebFetch(
   const useFragment =
     !fragmentSurface &&
     fragmentOffset !== undefined &&
-    (explicitOffset === undefined || params.query !== undefined);
+    (sourceLineFragment || explicitOffset === undefined || params.query !== undefined);
 
   const hasFragmentRange = useFragment && resolvedFragment.endOffset !== undefined;
 

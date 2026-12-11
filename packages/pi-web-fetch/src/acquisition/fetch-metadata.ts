@@ -72,6 +72,7 @@ export function normalizeGitHubRawUrl(rawUrl: string): string {
 export function isMarkdownContent(contentType: string, pathname: string): boolean {
   return (
     /^(?:text|application)\/(?:x-)?markdown$/.test(contentType) ||
+    contentType === "text/vnd.daringfireball.markdown" ||
     ((contentType === "text/plain" || contentType === "application/octet-stream") &&
       /\.(?:md|markdown)$/i.test(pathname))
   );

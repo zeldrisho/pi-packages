@@ -70,6 +70,7 @@ function recordingDependencies(respond: (href: string) => IncomingMessage) {
 describe("documentation Markdown", () => {
   it.each([
     ["chrome", "text/markdown"],
+    ["legacy", "text/vnd.daringfireball.markdown"],
     ["README.md", "text/plain"],
     ["README.markdown", "application/octet-stream"],
   ])(
@@ -114,6 +115,45 @@ describe("documentation Markdown", () => {
         cacheStatus: "hit",
         markdown: expect.stringMatching(/^## Usage\n\nLaunch the default browser\./),
       });
+      expect(requests.filter((href) => href === url)).toHaveLength(1);
+    },
+  );
+
+  it.each(["text/plain", "application/octet-stream"])(
+    "preserves source line and column selections across continuations for %s",
+    async (contentType) => {
+      const url = `https://markdown-lines.example/README.md?type=${encodeURIComponent(contentType)}`;
+      const selected = `${"target ".repeat(180)}end`;
+      const source = [
+        "<table><tr><th>Header</th></tr><tr><td>Value</td></tr></table>",
+        `## ${selected}!`,
+        "Not part of the selection.",
+      ].join("\n");
+      const { dependencies, requests } = recordingDependencies((href) =>
+        href === url ? fakeResponse(200, contentType, source) : fakeResponse(404, "text/plain", ""),
+      );
+      const fragment = `${url}#L2C4-L2C${selected.length + 3}`;
+      const first = await executeWebFetch(
+        { url: fragment, maxCharacters: 1000 },
+        undefined,
+        undefined,
+        dependencies,
+      );
+      const offset = first.details.nextOffset;
+      expect(offset).toBeDefined();
+      expect(first.structuredContent).toMatchObject({ markdown: selected.slice(0, offset) });
+
+      const second = await executeWebFetch(
+        { url: fragment, offset },
+        undefined,
+        undefined,
+        dependencies,
+      );
+      expect(second.structuredContent).toMatchObject({
+        markdown: selected.slice(offset),
+        cacheStatus: "hit",
+      });
+      expect(second.details.nextOffset).toBeUndefined();
       expect(requests.filter((href) => href === url)).toHaveLength(1);
     },
   );

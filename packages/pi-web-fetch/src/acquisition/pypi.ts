@@ -8,6 +8,7 @@ const VERSION = /^[a-z0-9][a-z0-9.!+_-]*$/i;
 
 interface Project {
   name: string;
+  version?: string;
   apiUrl: URL;
 }
 
@@ -23,6 +24,7 @@ export function pypiProject(url: URL): Project | undefined {
 
   return {
     name,
+    version,
     apiUrl: new URL(`/pypi/${name}${version ? `/${version}` : ""}/json`, PROJECT_ORIGIN),
   };
 }
@@ -52,6 +54,41 @@ function normalizeName(name: string): string {
   return name.toLowerCase().replaceAll(/[-_.]+/g, "-");
 }
 
+// PEP 440 equality for release routes: normalize aliases and compare numeric
+// components as decimal strings, without losing precision on large versions.
+const PEP_440 =
+  /^v?(?:(?<epoch>\d+)!)?(?<release>\d+(?:\.\d+)*)(?:[-_.]?(?<pre>a|b|c|rc|alpha|beta|pre|preview)[-_.]?(?<preNumber>\d+)?)?(?:-(?<dashPost>\d+)|[-_.]?(?<post>post|rev|r)[-_.]?(?<postNumber>\d+)?)?(?:[-_.]?(?<dev>dev)[-_.]?(?<devNumber>\d+)?)?(?:\+(?<local>[a-z0-9]+(?:[-_.][a-z0-9]+)*))?$/i;
+
+function normalizeVersion(version: string): string | undefined {
+  const parts = PEP_440.exec(version.toLowerCase())?.groups;
+  if (!parts) return;
+
+  const decimal = (value = "0") => value.replace(/^0+(?=\d)/, "");
+  const release = parts.release.split(".").map(decimal);
+  while (release.length > 1 && release.at(-1) === "0") release.pop();
+  const pre = parts.pre
+    ? `${parts.pre.startsWith("a") ? "a" : parts.pre.startsWith("b") ? "b" : "rc"}${decimal(parts.preNumber)}`
+    : "";
+  const post =
+    parts.post || parts.dashPost ? `.post${decimal(parts.dashPost ?? parts.postNumber)}` : "";
+  const dev = parts.dev ? `.dev${decimal(parts.devNumber)}` : "";
+  const local = parts.local
+    ? `+${parts.local
+        .split(/[-_.]/)
+        .map((part) => (/^\d+$/.test(part) ? decimal(part) : part))
+        .join(".")}`
+    : "";
+
+  return `${decimal(parts.epoch)}!${release.join(".")}${pre}${post}${dev}${local}`;
+}
+
+function matchesVersion(actual: string, requested: string): boolean {
+  if (actual === requested) return true;
+  const expected = normalizeVersion(requested);
+
+  return expected !== undefined && normalizeVersion(actual) === expected;
+}
+
 export function renderPypiProject(
   raw: string,
   project: Project,
@@ -65,7 +102,8 @@ export function renderPypiProject(
   if (
     !NAME.test(name) ||
     normalizeName(name) !== normalizeName(project.name) ||
-    !VERSION.test(version)
+    !VERSION.test(version) ||
+    (project.version !== undefined && !matchesVersion(version, project.version))
   ) {
     return;
   }

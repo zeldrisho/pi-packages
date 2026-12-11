@@ -5,7 +5,12 @@ const MAX_TABLE_CHARACTERS = 64 * 1024;
 const TABLE_START = /^ {0,3}<table[ \t]*>/im;
 const TABLE_END = /<\/table\s*>[ \t\r]*$/i;
 const RAW_BLOCK_START = /^ {0,3}(<!--|<(?:pre|script|style|textarea)(?=[\s>]))/i;
-const HTML_BLOCK_START = /^ {0,3}<\/?[a-z][\w:-]*(?=[\s/>]|$)/i;
+// CommonMark block tags can interrupt prose. Inline tags only start an HTML
+// block if the line consists of a single tag outside a paragraph.
+const HTML_BLOCK_START =
+  /^ {0,3}<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=[\s/>]|$)/i;
+const STANDALONE_TAG = /^ {0,3}<\/?[a-z][\w-]*(?:\s+[^<>\r\n]*)?\/?\s*>[ \t\r]*$/i;
+const LIST_ITEM = /^ {0,3}(?:[-+*]|\d{1,9}[.)])([ \t]+|$)/;
 
 function plainElements(parent: ParentNode & Node): Element[] | undefined {
   const elements: Element[] = [];
@@ -49,10 +54,11 @@ function renderCell(cell: Element): string | undefined {
       !node.attributes.length &&
       !node.childElementCount
     ) {
+      if (!text) continue;
       // Adjacent delimiters can merge into a different Markdown fence.
       if (previousCode || text.includes("\\|")) return;
       previousCode = true;
-      if (text) value += inlineCode(text);
+      value += inlineCode(text);
     } else return;
   }
 
@@ -121,6 +127,7 @@ export function normalizeMarkdownTables(markdown: string): string {
   let fence: string | undefined;
   let rawEnd: string | undefined;
   let htmlBlock = false;
+  let listIndent = 0;
   let tableStart = -1;
   let tableLength = 0;
   const output: string[] = [];
@@ -140,6 +147,11 @@ export function normalizeMarkdownTables(markdown: string): string {
     if (htmlBlock) {
       if (!line.trim()) htmlBlock = false;
       continue;
+    }
+
+    if (listIndent) {
+      if (!line.trim() || /^ */.exec(line)![0].length >= listIndent || /^ *\t/.test(line)) continue;
+      listIndent = 0;
     }
 
     const ticks = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)/.exec(line);
@@ -167,9 +179,17 @@ export function normalizeMarkdownTables(markdown: string): string {
     }
 
     if (tableStart < 0) {
+      const list = LIST_ITEM.exec(line);
+      if (list) {
+        // Don't rewrite list contents, including fences opened on the marker line.
+        const padding = list[1].length;
+        listIndent = list[0].length - padding + (padding > 0 && padding <= 4 ? padding : 1);
+        continue;
+      }
       if (!TABLE_START.test(line)) {
         // Do not treat a table inside another Markdown HTML block as standalone.
-        htmlBlock = HTML_BLOCK_START.test(line);
+        htmlBlock =
+          HTML_BLOCK_START.test(line) || (!lines[index - 1]?.trim() && STANDALONE_TAG.test(line));
         continue;
       }
       tableStart = index;

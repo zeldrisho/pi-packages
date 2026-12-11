@@ -17,7 +17,7 @@ import {
   type FetchRemoteDependencies,
 } from "../src/index";
 import { createFetchHarness } from "./harness";
-import { readResponseBytes } from "../src/network/network-transport.ts";
+import { readResponseBytes, responseHeaderValues } from "../src/network/network-transport.ts";
 
 function fixtureResponse(
   statusCode: number,
@@ -152,6 +152,7 @@ describe("web_fetch transport", () => {
         ":status": 201,
         "content-type": "text/plain",
         "set-cookie": ["first=1", "second=2"],
+        "x-repeat": ["one, two", "three"],
       });
       stream.end("hello over HTTP/2");
     });
@@ -183,6 +184,9 @@ describe("web_fetch transport", () => {
       expect(response.httpVersion).toBe("2.0");
       expect(response.headers["set-cookie"]).toEqual(["first=1", "second=2"]);
       expect(response.rawHeaders).toContain("set-cookie");
+      expect(response.rawHeaders).not.toContain(":status");
+      expect(response.headers["x-repeat"]).toBe("one, two, three");
+      expect(responseHeaderValues(response, "x-repeat")).toEqual(["one, two", "three"]);
       expect(received[":path"]).toBe("/page?q=1");
       expect(received[":scheme"]).toBe("http");
       expect(received[":authority"]).toBe(`h2-pinned.invalid:${address.port}`);

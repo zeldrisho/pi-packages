@@ -119,6 +119,7 @@ function http2RequestHeaders(
 function http2Response(
   stream: ClientHttp2Stream,
   headers: Http2IncomingHeaders,
+  raw: readonly string[],
   session: ClientHttp2Session,
 ): FetchResponse {
   const normalized: Record<string, string | string[]> = {};
@@ -127,15 +128,11 @@ function http2Response(
   for (const [name, value] of Object.entries(headers)) {
     if (name.startsWith(":") || value === undefined) continue;
 
-    if (Array.isArray(value)) {
-      const values = value.map(String);
-      normalized[name] = values;
+    normalized[name] = Array.isArray(value) ? value.map(String) : String(value);
+  }
 
-      for (const entry of values) rawHeaders.push(name, entry);
-    } else {
-      normalized[name] = String(value);
-      rawHeaders.push(name, String(value));
-    }
+  for (let index = 0; index + 1 < raw.length; index += 2) {
+    if (!raw[index].startsWith(":")) rawHeaders.push(raw[index], raw[index + 1]);
   }
 
   const statusCode = Number(headers[":status"] ?? 0);
@@ -244,7 +241,7 @@ async function requestHttp2Once(
         stream.once("close", () => {
           if (!settled) fail(new Error("HTTP/2 stream closed before response headers."));
         });
-        stream.once("response", (responseHeaders) => {
+        stream.once("response", (responseHeaders, _flags, rawHeaders) => {
           const status = Number(responseHeaders[":status"] ?? 0);
 
           if (!Number.isInteger(status) || status < 100) {
@@ -252,7 +249,9 @@ async function requestHttp2Once(
             return;
           }
 
-          finish(() => resolve(http2Response(stream, responseHeaders, connectedSession)));
+          finish(() =>
+            resolve(http2Response(stream, responseHeaders, rawHeaders, connectedSession)),
+          );
         });
         stream.end(body);
       } catch (error) {

@@ -536,6 +536,7 @@ async function fetchPypiProject(
       shellSuspected: false,
       representationFallback: "pypi-api",
       fragmentOffsets: markdownFragmentOffsets(rendered.markdown),
+      fragmentTabs: [],
       cachedAt: Date.now(),
     };
   } catch (error) {

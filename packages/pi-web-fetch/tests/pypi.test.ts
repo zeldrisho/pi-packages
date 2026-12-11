@@ -63,7 +63,7 @@ describe("PyPI project fallback", () => {
     ["Telethon", "", "1.46.0", "text/x-rst", "Usage\n=====", "    Usage\n    =====", 200],
     [
       "Kurigram",
-      "/2.2.28",
+      "/v2.2.28.0",
       "2.2.28",
       "text/markdown; charset=UTF-8",
       "## Usage\n\nInstall it.",
@@ -103,6 +103,18 @@ describe("PyPI project fallback", () => {
         representationFallback: "pypi-api",
         cacheStatus: "hit",
       });
+      if (type.startsWith("text/markdown")) {
+        const fragment = await executeWebFetch(
+          { url: `${url}#usage` },
+          undefined,
+          undefined,
+          dependencies,
+        );
+        expect(fragment.structuredContent).toMatchObject({
+          cacheStatus: "hit",
+          markdown: "## Usage\n\nInstall it.",
+        });
+      }
       expect(requested).toEqual([url, apiUrl]);
     },
   );
@@ -162,6 +174,33 @@ describe("PyPI project fallback", () => {
     expect(result.details.representationFallback).toBeUndefined();
     expect(result.content[0].text).not.toContain("required part");
   });
+
+  it.each([
+    ["1.1", "1.2", false],
+    ["1.1-2", "1.1.post2", true],
+    ["01!2.0RC+ABC_01", "1!2rc0+abc.1", true],
+    ["1.1.dev1", "1.1", false],
+  ])(
+    "checks metadata release %s against %s after a same-origin redirect",
+    async (version, actual, equivalent) => {
+      const name = "release-check";
+      const url = `${origin}/project/${name}/${version}/`;
+      const versioned = `${origin}/pypi/${name}/${version}/json`;
+      const latest = `${origin}/pypi/${name}/json`;
+      const { requested, dependencies } = fixture(async (target) => {
+        if (target.url.href === url) return response(CHALLENGE);
+        if (target.url.href === versioned) {
+          return response("", "text/plain", 302, { location: latest });
+        }
+        return metadata(name, actual, "text/markdown", "Release description");
+      });
+
+      const result = await executeWebFetch({ url }, undefined, undefined, dependencies);
+      expect(requested).toEqual([url, versioned, latest]);
+      expect(result.structuredContent).toMatchObject({ blocked: !equivalent });
+      expect(result.details.representationFallback).toBe(equivalent ? "pypi-api" : undefined);
+    },
+  );
 
   it("refreshes a stale substitute without sending its API validator to the project page", async () => {
     const url = `${origin}/project/stale-project/`;

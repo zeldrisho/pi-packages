@@ -54,6 +54,10 @@ export function urlFragment(rawUrl: string): string | undefined {
   }
 }
 
+export function isSourceLineFragment(fragment: string | undefined): boolean {
+  return fragment !== undefined && SOURCE_LINE_ANCHOR.test(fragment);
+}
+
 /** A bounded potential HTML tab ID, not a source line/range. */
 export function fragmentTabId(rawUrl: string): string | undefined {
   const fragment = urlFragment(rawUrl);
@@ -62,7 +66,7 @@ export function fragmentTabId(rawUrl: string): string | undefined {
 }
 
 export function isFragmentTabId(fragment: string): boolean {
-  return /^[\w.:-]{1,80}$/u.test(fragment) && !SOURCE_LINE_ANCHOR.test(fragment);
+  return /^[\w.:-]{1,80}$/u.test(fragment) && !isSourceLineFragment(fragment);
 }
 
 /** Resolves heading and source-location URL fragments against a fetched document. */
