@@ -9,8 +9,10 @@ const RAW_BLOCK_START = /^ {0,3}(<!--|<(?:pre|script|style|textarea)(?=[\s>]))/i
 // block if the line consists of a single tag outside a paragraph.
 const HTML_BLOCK_START =
   /^ {0,3}<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=[\s/>]|$)/i;
-const STANDALONE_TAG = /^ {0,3}<\/?[a-z][\w-]*(?:\s+[^<>\r\n]*)?\/?\s*>[ \t\r]*$/i;
+const STANDALONE_TAG =
+  /^ {0,3}<(?:\/[a-z][a-z0-9-]*[ \t]*|[a-z][a-z0-9-]*(?:[ \t]+[a-z_:][\w.:-]*(?:[ \t]*=[ \t]*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s"'=<>`]+))?)*[ \t]*\/?)>[ \t\r]*$/i;
 const LIST_ITEM = /^ {0,3}(?:[-+*]|\d{1,9}[.)])([ \t]+|$)/;
+const THEMATIC_BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t\r]*$/;
 
 function plainElements(parent: ParentNode & Node): Element[] | undefined {
   const elements: Element[] = [];
@@ -180,7 +182,7 @@ export function normalizeMarkdownTables(markdown: string): string {
 
     if (tableStart < 0) {
       const list = LIST_ITEM.exec(line);
-      if (list) {
+      if (list && !THEMATIC_BREAK.test(line)) {
         // Don't rewrite list contents, including fences opened on the marker line.
         const padding = list[1].length;
         listIndent = list[0].length - padding + (padding > 0 && padding <= 4 ? padding : 1);

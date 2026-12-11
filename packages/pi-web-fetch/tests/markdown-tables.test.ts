@@ -74,8 +74,16 @@ describe("HTML tables in Markdown", () => {
     );
   });
 
+  it.each(["- - -", "*\t* *", "_ _ _"])("converts a top-level table after %s", (rule) => {
+    expect(normalizeMarkdownTables(`## Heading\n\n${rule}\n  ${compact}`)).toBe(
+      `## Heading\n\n${rule}\n\n| Header |\n| --- |\n| Value |`,
+    );
+  });
+
   it.each([
     `<div>\n${compact}\n</div>`,
+    `<custom-tag data-label="x > y">\n${compact}\n</custom-tag>`,
+    `<custom-tag enabled data-label='x < y'>\n${compact}\n</custom-tag>`,
     `- \`\`\`html\n  ${compact}\n  \`\`\``,
     `1. item\n\n   ${compact}`,
     compact.replace("Value", "<code>one</code><code>two</code>"),
