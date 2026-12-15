@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Show truncation and full-output notices in the warning color in both collapsed and expanded search results.
+
 ## [0.15.3] - 2026-12-01
 
 ### Security

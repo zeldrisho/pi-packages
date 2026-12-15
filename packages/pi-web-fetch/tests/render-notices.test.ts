@@ -53,6 +53,23 @@ describe("web output notices", () => {
     ).toContain("[Continue]");
   });
 
+  it.each([false, true])("styles an embedded warning separately (expanded=%s)", (expanded) => {
+    const warning = "[Continue]";
+    const theme = {
+      fg: vi.fn((_color: "toolOutput" | "muted" | "warning", text: string) => text),
+    };
+    const output = ["```bash", ...Array.from({ length: 12 }, (_, i) => `line ${i}`), "", warning];
+
+    const rendered = renderCollapsibleOutput(output.join("\r\n"), expanded, theme, false, warning)
+      .render(80)
+      .join("\n");
+
+    expect(theme.fg).toHaveBeenCalledWith("warning", warning);
+    expect(rendered.split(warning)).toHaveLength(2);
+    expect(stripTerminalSequences(rendered)).toMatch(/``` *\n(?:\.\.\. [^\n]+\n)?\n\[Continue\]/);
+    if (!expanded) expect(rendered).toContain("3 more lines, 13 total");
+  });
+
   it("renders errors as literal text rather than Markdown", () => {
     const theme = { fg: (_color: "toolOutput" | "muted" | "warning", text: string) => text };
 

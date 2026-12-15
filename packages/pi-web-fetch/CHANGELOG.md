@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Show continuation notices in the warning color in both collapsed and expanded fetch results, even when a chunk ends inside a code block.
+
 ## [0.18.3] - 2026-12-11
 
 ### Fixed

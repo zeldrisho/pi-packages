@@ -15,6 +15,12 @@ export function renderCollapsibleOutput(
   const lines = output.replaceAll("\r\n", "\n").split("\n");
 
   while (lines.at(-1) === "") lines.pop();
+  // The tool payload may already end with this notice. Keep it out of Markdown.
+  if (warning && lines.at(-1) === warning) {
+    lines.pop();
+    while (lines.at(-1) === "") lines.pop();
+  }
+
   const visible = expanded ? lines : lines.slice(0, COLLAPSED_LINES);
   const remaining = lines.length - visible.length;
   const component = new Container();
@@ -38,7 +44,7 @@ export function renderCollapsibleOutput(
     );
   }
 
-  if (warning && !visible.includes(warning)) {
+  if (warning) {
     component.addChild(new Spacer(1));
     component.addChild(new Text(theme.fg("warning", warning), 0, 0));
   }
