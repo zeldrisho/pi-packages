@@ -2,7 +2,7 @@ import { readFile, readdir, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import process from "node:process";
 
-const defaultRoot = resolve(import.meta.dirname, "..");
+const defaultRoot = resolve(import.meta.dirname, "../..");
 
 const tagPattern = /^([A-Za-z0-9._-]+)-v(\d+\.\d+\.\d+)$/;
 

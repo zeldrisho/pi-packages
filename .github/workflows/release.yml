@@ -58,7 +58,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          result="$(node scripts/release.ts package "$RELEASE_TAG")"
+          result="$(node .github/scripts/release.ts package "$RELEASE_TAG")"
           echo "result=$result" >> "$GITHUB_OUTPUT"
 
       - name: Validate package path
@@ -77,7 +77,7 @@ jobs:
           echo "value=$pkg_path" >> "$GITHUB_OUTPUT"
 
       - name: Write release notes
-        run: node scripts/release.ts notes '${{ steps.path.outputs.value }}' "${{ runner.temp }}/notes.md"
+        run: node .github/scripts/release.ts notes '${{ steps.path.outputs.value }}' "${{ runner.temp }}/notes.md"
 
       - name: Check published package version
         id: registry
