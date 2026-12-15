@@ -1,58 +1,61 @@
 # Use Varlock for Brave keys
 
-[pi-web-search](../packages/pi-web-search/README.md#configure) reads Brave keys from Pi's environment. Use [Varlock's personal setup](https://varlock.dev/guides/ai-tools/#ai-cli-tool-guides) to store keys encrypted outside the checkout and load them when starting Pi. Keep keys out of chat and Git.
+[pi-web-search](../packages/pi-web-search/README.md#configure) reads Brave keys from Pi's environment. Install the [standalone Varlock CLI](https://varlock.dev/getting-started/installation/#as-a-standalone-binary) on your `PATH`. No repository dependency is needed.
 
-Run the commands below from this repository's root. They work from Fish as well as POSIX shells.
+## Create a personal config
 
-## Set up Varlock
+Create `~/.env.pi` with the following contents. Don't replace any encrypted entries you've already set up.
 
-Install the [Varlock CLI](https://varlock.dev/getting-started/installation/#as-a-standalone-binary) if it isn't already on your `PATH`, then run:
+```dotenv
+# @sensitive @required
+BRAVE_SEARCH_API_KEY=varlock(prompt)
+```
+
+Only if you want the paid fallback, add the following and use a **separate Brave Answers key**:
+
+```dotenv
+# @sensitive @optional
+BRAVE_ANSWERS_API_KEY=varlock(prompt)
+```
+
+Remove any old Brave exports from your shell startup files and open a fresh terminal before loading the file. Exported values can override the entries in `~/.env.pi`.
+
+Run this in your own terminal:
 
 ```sh
-sh scripts/varlock/brave.sh prepare
+chmod 600 "$HOME/.env.pi"
+varlock load -p "$HOME/.env.pi"
 ```
 
-This creates `~/.config/varlock/pi/` (mode `700`), an `.env.schema` with both Brave keys marked `@optional @sensitive`, and an empty `.env.local` (mode `600`). It preserves existing file contents and stops if the schema differs.
+Varlock [prompts for each new key and replaces `varlock(prompt)` with the encrypted value](https://varlock.dev/guides/local-encryption/#using-varlockprompt-resolver). Don't paste plaintext keys into the file, a shell command, or chat.
 
-## Enter your keys
-
-In your own terminal, run:
+## Launch Pi from any directory
 
 ```sh
-sh scripts/varlock/brave.sh enter
+varlock run -p "$HOME/.env.pi" --inject vars -- pi
 ```
 
-If you also want the paid fallback, use this instead and enter a **separate Brave Answers key** when prompted:
+[`--inject vars`](https://varlock.dev/reference/cli/load-and-run/#run) skips Varlock's serialized config blob. Pi, its extensions, and child processes can still read the injected keys, and interactive terminal output is not redacted.
 
-```sh
-sh scripts/varlock/brave.sh enter --answers
+To disable the paid fallback, remove `BRAVE_ANSWERS_API_KEY` from `~/.env.pi` and anywhere else you've set it, including the shell environment, workspace `.env`, or Pi agent directory's `.env`.
+
+### Optional: wrap `pi` in Bash
+
+To make plain `pi` load the keys in interactive Bash, add this function to `~/.bashrc`. Replace any existing `pi` alias or wrapper there rather than defining both.
+
+```bash
+pi() {
+  local config="$HOME/.env.pi"
+  if [[ -f "$config" ]]; then
+    command varlock run -p "$config" --inject vars -- pi "$@"
+  else
+    command pi "$@"
+  fi
+}
 ```
 
-The script puts [`varlock(prompt)`](https://varlock.dev/guides/local-encryption/#using-varlockprompt-resolver) in missing or blank assignments and runs `varlock load`. **Varlock** prompts for each new key and writes the device-locally encrypted value back to `.env.local`. No editor or separate encryption step is needed. On macOS the prompt may open in a system dialog. Existing nonempty values are kept; omitting `--answers` does not remove an Answers key already configured.
+Open a new Bash shell. The wrapper forwards all arguments and runs Pi directly if `~/.env.pi` doesn't exist. Keep the keys in `~/.env.pi`, not in `~/.bashrc`.
 
-If you already stored plaintext keys, migrate them in place with `sh scripts/varlock/brave.sh encrypt`. This encrypts the keys and verifies that Varlock can load them, without displaying the full values.
+## Migrate an existing setup
 
-After verifying the keys, remove old Brave exports from your shell startup files and open a fresh terminal. To disable the paid fallback, remove any existing Answers key wherever you've configured it: in Varlock, the workspace `.env`, or Pi's global `.env`.
-
-## Launch Pi
-
-From the directory where you want to use Pi:
-
-```sh
-varlock run -p "$HOME/.config/varlock/pi/" --inject vars -- pi
-```
-
-If your Fish config already wraps `pi` this way, just run `pi` from a fresh Fish shell. To add a wrapper yourself, put this in `~/.config/fish/config.fish` only if you don't already have a `pi` function:
-
-```fish
-function pi
-    set -l varlock_dir "$HOME/.config/varlock/pi"
-    if test -f "$varlock_dir/.env.schema"
-        command varlock run -p "$varlock_dir/" --inject vars -- pi $argv
-    else
-        command pi $argv
-    end
-end
-```
-
-[`--inject vars`](https://varlock.dev/reference/cli/load-and-run/#run) omits Varlock's serialized config blob, but Pi, its extensions, and child processes can still read the injected keys. Interactive terminal output is not redacted by `varlock run`.
+If you used the old setup under `~/.config/varlock/pi/`, copy the encrypted assignments from its `.env.local` into `~/.env.pi` in place of the corresponding `varlock(prompt)` lines. Keep the `# @sensitive` annotations shown above. Verify that the new config loads before retiring the old one, and update any shell alias or wrapper that still points to the old directory.
