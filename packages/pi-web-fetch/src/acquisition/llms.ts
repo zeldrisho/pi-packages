@@ -349,7 +349,7 @@ export async function fetchDocumentWithLlmsTxtSupport(
 
     // PyPI project acquisition uses its own public API fallback rather than probing site indexes.
     if (isGitHubLikeHost(url.hostname) || pypiProject(url)) {
-      // oxlint-disable-next-line typescript/return-await -- fetch failures must not fall through and retry this URL
+      // Don't await here: fetch failures must propagate rather than retry this URL.
       return fetchCompleteDocument(rawUrl, signal, dependencies);
     }
   } catch (error) {
