@@ -12,7 +12,8 @@ import { isProviderRequestPayload, normalizeFreeRequestPayload } from "./request
  * Delegates protocol handling and retries to Pi while normalizing every provider call.
  * Resolves the client identity for each call and normalizes recognized payloads after
  * the caller's payload hook. Caller fetch overrides and instrumentation are preserved.
- * Confirmed free-usage 429 errors receive a notice using the response's Retry-After.
+ * Confirmed free-usage 429 errors receive a notice; OpenCode jitters the free-tier
+ * retry delay, so the notice never presents a reset time.
  *
  * @param fetcher - Transport used when the caller supplies none
  * @param identity - Resolves the session identity and client version per call
@@ -59,8 +60,7 @@ export function createFreeStream(
           },
           fetch: async (input, init) => {
             const response = await (options?.fetch ?? fetcher)(input, init);
-            quotaMessage =
-              response.status === 429 ? usageLimitMessage(response.headers, Date.now()) : undefined;
+            quotaMessage = response.status === 429 ? usageLimitMessage() : undefined;
 
             return response;
           },

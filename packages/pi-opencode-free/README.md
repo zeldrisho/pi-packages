@@ -29,7 +29,7 @@ Long sessions and `/tree` branch summaries may be summarized in parts to fit the
 
 ## Usage limits
 
-OpenCode controls availability and usage limits. `FreeUsageLimitError` can mean either an exhausted allowance or a refused request. When available, the error shows the server-reported reset time in your local timezone; otherwise it says `Reset time unavailable.` Retry later or select another provider with `/model`. A reported reset does not guarantee restored access.
+OpenCode controls availability and usage limits. `FreeUsageLimitError` can mean either an exhausted allowance or a refused request. OpenCode jitters the free-tier retry delay so it reveals neither which check refused nor the real reset, so the error always says `Reset time unavailable.` Retry later or select another provider with `/model`.
 
 ## Uninstall
 

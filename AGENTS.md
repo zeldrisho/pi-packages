@@ -2,7 +2,7 @@
 
 ## Project Structure
 
-This is a monorepo of independently published Pi packages. Runtime extensions (`pi-gate`, `pi-opencode-free`, `pi-web-fetch`, and `pi-web-search`) keep TypeScript in `packages/<name>/src/` and tests in `packages/<name>/tests/`. Content-only packages ship `packages/pi-init/prompts/` or `packages/pi-catppuccin/themes/`. Root `tests/` covers cross-package contracts, release tooling, and package installation. Maintenance scripts live in `scripts/` and `.github/scripts/`; shared contributor documentation lives in `docs/`. Keep user-facing setup and usage in package READMEs.
+This is a monorepo of independently published Pi packages. Runtime extensions (`pi-gate`, `pi-opencode-free`, `pi-web-fetch`, and `pi-web-search`) keep TypeScript in `packages/<name>/src/` and tests in `packages/<name>/tests/`. Content-only packages ship `packages/pi-init/prompts/` or `packages/pi-catppuccin/themes/`. Root `tests/` covers cross-package contracts, release tooling, and package installation. Maintenance scripts live in `scripts/` and `.github/scripts/`; shared contributor documentation lives in `docs/`. Keep user-facing setup and usage in package READMEs. Record user-visible changes in the affected package's `CHANGELOG.md` under `[Unreleased]`, per [docs/releasing.md](docs/releasing.md).
 
 ## Development Commands
 

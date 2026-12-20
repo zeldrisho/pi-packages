@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Stop showing an incorrect reset time for free-usage limits; the error now always reports `Reset time unavailable.`
+
 ## [0.6.0] - 2026-11-20
 
 ### Changed
