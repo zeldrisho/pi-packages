@@ -1,4 +1,4 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { initTheme, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vite-plus/test";
 import registerWebFetch from "../src/index";
 
@@ -23,6 +23,8 @@ const renderTheme: RenderTheme = {
 };
 
 describe("web_fetch rendering", () => {
+  initTheme();
+
   it("registers for direct and codemode calls", () => {
     let registered: unknown;
     // SAFETY: registration only needs registerTool; capture its definition for this test.
@@ -78,7 +80,8 @@ describe("web_fetch rendering", () => {
         result: {
           content: { type: "text"; text: string }[];
           details: {
-            extractor: "defuddle";
+            extractor: "defuddle" | "raw";
+            contentType?: string;
             cached: boolean;
             truncated: boolean;
             characterCount: number;
@@ -189,6 +192,40 @@ describe("web_fetch rendering", () => {
 
         expect(rendered.split("Continue with offset=6000")).toHaveLength(2);
       }
+    }
+
+    const shellBody = [
+      "#!/bin/sh",
+      "# Keep this comment",
+      "  printf '%s' '*literal*'",
+      "# \u001B[31mUnstyled\u001B[0m",
+      ...Array.from({ length: 7 }, () => "echo 'line'"),
+    ].join("\n");
+
+    for (const expanded of [false, true]) {
+      const shellPreview = tool
+        .renderResult(
+          {
+            content: [{ type: "text", text: `${shellBody}\n\n${notice}` }],
+            details: {
+              ...result.details,
+              contentType: "application/x-sh",
+              extractor: "raw",
+              truncated: true,
+              nextOffset: 6000,
+            },
+          },
+          { expanded, isPartial: false },
+          renderTheme,
+        )
+        .render(200)
+        .map((line) => line.trimEnd());
+
+      expect(shellPreview).toContain("# Keep this comment");
+      expect(shellPreview).toContain("  printf '%s' '*literal*'");
+      expect(shellPreview).toContain("# Unstyled");
+      expect(shellPreview.filter((line) => line === notice)).toHaveLength(1);
+      expect(shellPreview.some((line) => line.includes("1 more lines"))).toBe(!expanded);
     }
 
     expect(

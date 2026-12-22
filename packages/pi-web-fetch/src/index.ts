@@ -149,7 +149,7 @@ export default function (pi: ExtensionAPI) {
             content.text,
             expanded,
             theme,
-            context?.isError,
+            context?.isError || result.details?.contentType === "application/x-sh",
             result.details?.truncated && result.details.nextOffset !== undefined
               ? `[Content truncated. Continue with offset=${result.details.nextOffset} to read the next chunk.]`
               : undefined,

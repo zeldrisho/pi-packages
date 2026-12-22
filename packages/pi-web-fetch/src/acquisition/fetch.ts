@@ -151,6 +151,7 @@ const ALLOWED_CONTENT_TYPES = new Set([
   "application/json",
   "application/markdown",
   "application/x-markdown",
+  "application/x-sh",
   "application/xml",
   "application/xhtml+xml",
 ]);

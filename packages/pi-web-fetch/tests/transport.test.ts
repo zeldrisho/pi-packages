@@ -526,6 +526,20 @@ describe("web_fetch transport", () => {
     expect(result.markdown).toContain("second line");
   });
 
+  it("returns shell scripts as raw text with their declared media type", async () => {
+    const result = await fetchRemoteContent(
+      `${origin}/install.sh`,
+      0,
+      6000,
+      undefined,
+      dependencies,
+    );
+
+    expect(result.contentType).toBe("application/x-sh");
+    expect(result.extractor).toBe("raw");
+    expect(result.markdown.trimEnd()).toBe("#!/bin/sh\nprintf '%s\\n' 'Café'");
+  });
+
   it("extracts HTML when the server repeats an equivalent media type", async () => {
     const result = await fetchRemoteContent(
       `${origin}/duplicated-html-type`,

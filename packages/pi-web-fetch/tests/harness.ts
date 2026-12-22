@@ -143,6 +143,11 @@ function fixtureResponse(request: IncomingMessage, response: ServerResponse): vo
       return;
     }
 
+    case "/install.sh":
+      response.setHeader("content-type", "application/x-sh; charset=utf-8");
+      response.end("#!/bin/sh\nprintf '%s\\n' 'Café'\n");
+
+      return;
     case "/empty":
       response.setHeader("content-type", "text/plain");
       response.end();

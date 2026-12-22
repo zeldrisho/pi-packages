@@ -1,5 +1,5 @@
 import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
-import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
+import { Container, Markdown, Spacer, Text, stripTerminalSequences } from "@earendil-works/pi-tui";
 
 const COLLAPSED_LINES = 10;
 
@@ -8,7 +8,7 @@ export function renderCollapsibleOutput(
   output: string,
   expanded: boolean,
   theme: { fg(color: "toolOutput" | "muted" | "warning", text: string): string },
-  isError = false,
+  literal = false,
   warning?: string,
   expandHint = "Ctrl+O to expand",
 ): Container {
@@ -27,8 +27,17 @@ export function renderCollapsibleOutput(
   const body = `\n${visible.join("\n")}`;
 
   component.addChild(
-    isError
-      ? new Text(theme.fg("toolOutput", body), 0, 0)
+    literal
+      ? new Text(
+          theme.fg(
+            "toolOutput",
+            stripTerminalSequences(body).replace(/\p{Cc}/gu, (character) =>
+              character === "\n" || character === "\t" ? character : " ",
+            ),
+          ),
+          0,
+          0,
+        )
       : new Markdown(body, 0, 0, getMarkdownTheme(), {
           color: (text) => theme.fg("toolOutput", text),
         }),
