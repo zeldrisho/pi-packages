@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import process from "node:process";
@@ -260,7 +261,9 @@ async function main(): Promise<void> {
   const packagesRoot = join(root, "packages");
 
   const directories = (await readdir(packagesRoot, { withFileTypes: true }))
-    .filter((entry) => entry.isDirectory())
+    .filter(
+      (entry) => entry.isDirectory() && existsSync(join(packagesRoot, entry.name, "package.json")),
+    )
     .map((entry) => entry.name)
     .sort();
 
