@@ -25,4 +25,4 @@ Write Vitest regression tests as `*.test.ts` alongside the relevant package suit
 
 ## Commits and Pull Requests
 
-Use concise, imperative Conventional Commit subjects with an optional scope, such as `fix(pi-web-fetch): preserve source fragment coordinates`. Keep PRs focused, explain the behavior change, link related issues when available, and report verification results. Include screenshots for visible rendering changes when useful. Run `vp run ready` before requesting review.
+Use concise, imperative Conventional Commit subjects with an optional scope, such as `fix(pi-web-fetch): preserve source fragment coordinates`. Follow [CONTRIBUTING.md](CONTRIBUTING.md) for PR titles and bodies. Run `vp run ready` before requesting review.
