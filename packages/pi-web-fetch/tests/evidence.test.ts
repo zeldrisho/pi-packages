@@ -322,6 +322,40 @@ describe("web_fetch honest-evidence details", () => {
     expect(result.details.shellSuspected).toBe(true);
   });
 
+  it("reports an empty scripted app shell without a no-JavaScript notice", async () => {
+    const dependencies: FetchRemoteDependencies = {
+      validateUrl: async (value) => {
+        const url = value instanceof URL ? value : new URL(value);
+
+        return { url, address: "127.0.0.1", family: 4, addresses: ["127.0.0.1"] };
+      },
+      request: async (target) =>
+        fakeTextResponse(
+          target.url.pathname === "/inbox"
+            ? '<!DOCTYPE html><html><head><title>inboxkitten</title><script type="module" crossorigin src="/assets/index-2abb8a5c.js"></script></head><body><div id="app"></div></body></html>'
+            : "",
+          "text/html",
+        ),
+    };
+
+    const result = await executeWebFetch(
+      { url: "https://app-shell-test.example/inbox" },
+      undefined,
+      undefined,
+      dependencies,
+    );
+
+    expect(result.content[0]).toMatchObject({
+      type: "text",
+      text: expect.stringContaining("requires JavaScript; its content could not be retrieved"),
+    });
+    expect(result.structuredContent).toMatchObject({
+      markdown: "",
+      extraction: { javascriptRequired: true },
+    });
+    expect(result.details.shellSuspected).toBe(true);
+  });
+
   it.each([
     [
       "readme",

@@ -42,6 +42,10 @@ const JAVASCRIPT_MARKERS = [
   /javascript\s+(?:is\s+)?required/i,
 ];
 
+/** Common client-rendered application mount points. */
+const APP_ROOT_SELECTOR =
+  "#app, #root, #__next, #__nuxt, #svelte, [data-reactroot], app-root, [ng-app]";
+
 const BOT_MARKERS = [
   /are\s+you\s+a\s+robot/i,
   /verify\s+you\s+are\s+human/i,
@@ -105,6 +109,24 @@ export function hasJavaScriptMarkers(raw: string): boolean {
   return JAVASCRIPT_MARKERS.some((marker) => marker.test(raw));
 }
 
+/**
+ * Detects an empty client-rendered application shell from its markup rather than
+ * from an explicit no-JavaScript notice. Such shells usually contain only a mount
+ * element and an external script bundle.
+ */
+function hasScriptAppShell(document: Document, markdown: string): boolean {
+  if (markdown.trim().length > 0) return false;
+
+  const externalScript = document.querySelector("script[src]") !== null;
+
+  if (!externalScript) return false;
+
+  return (
+    document.querySelector(APP_ROOT_SELECTOR) !== null ||
+    document.querySelector('script[type="module"][src]') !== null
+  );
+}
+
 /** Produces explicit, bounded extraction-quality signals instead of one opaque shell flag. */
 export function diagnoseExtraction(raw: string, markdown: string): ExtractionDiagnostics {
   const { document } = parseHTML(raw);
@@ -123,7 +145,7 @@ export function diagnoseExtraction(raw: string, markdown: string): ExtractionDia
       CAPTCHA_WIDGET_MARKERS.some((marker) => marker.test(raw)));
 
   return {
-    javascriptRequired: hasJavaScriptMarkers(raw),
+    javascriptRequired: hasJavaScriptMarkers(raw) || hasScriptAppShell(document, markdown),
     botWall:
       hasAnubisMarkers(raw) ||
       BOT_MARKERS.some((marker) => marker.test(raw)) ||
