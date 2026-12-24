@@ -26,8 +26,6 @@ The example loads the local `pi-catppuccin` theme explicitly. The theme affects 
 
 Web search requires `BRAVE_SEARCH_API_KEY`. Never put credentials in the prompt, committed files, or captured output.
 
-See [Use Varlock for Brave keys](varlock.md) for setup and private key entry. To use that setup, replace `pi` in the launch command with `varlock run -p "$HOME/.env.pi" --inject vars -- pi`. Redaction is not isolation: Pi, its extensions, and child processes can read injected keys.
-
 ## Choose a model
 
 Ask the user which model to use before running a live check. Do not assume a model name or silently fall back to a default. List the models exposed by the local provider setup:
