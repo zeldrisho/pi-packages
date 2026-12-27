@@ -5,15 +5,12 @@ import {
 } from "@earendil-works/pi-ai/compat";
 import type { ProviderConfig } from "@earendil-works/pi-coding-agent";
 import { applyClientHeaders, buildClientHeaders } from "./client-headers.ts";
-import { isFreeUsageLimitMessage, usageLimitMessage } from "./quota.ts";
 import { isProviderRequestPayload, normalizeFreeRequestPayload } from "./request.ts";
 
 /**
  * Delegates protocol handling and retries to Pi while normalizing every provider call.
  * Resolves the client identity for each call and normalizes recognized payloads after
  * the caller's payload hook. Caller fetch overrides and instrumentation are preserved.
- * Confirmed free-usage 429 errors receive a notice; OpenCode jitters the free-tier
- * retry delay, so the notice never presents a reset time.
  *
  * @param fetcher - Transport used when the caller supplies none
  * @param identity - Resolves the session identity and client version per call
@@ -41,7 +38,6 @@ export function createFreeStream(
         options?.signal?.throwIfAborted();
         const headers = { ...options?.headers, ...buildClientHeaders(sessionId, cliVersion) };
         applyClientHeaders(headers, sessionId, cliVersion);
-        let quotaMessage: string | undefined;
         let syntheticTool = false;
         // SAFETY: this adapter is registered only for the openai-completions API.
         const nativeModel = model as Model<"openai-completions">;
@@ -58,12 +54,7 @@ export function createFreeStream(
 
             return normalizeFreeRequestPayload(request);
           },
-          fetch: async (input, init) => {
-            const response = await (options?.fetch ?? fetcher)(input, init);
-            quotaMessage = response.status === 429 ? usageLimitMessage() : undefined;
-
-            return response;
-          },
+          fetch: options?.fetch ?? fetcher,
         });
 
         for await (const event of inner) {
@@ -81,15 +72,6 @@ export function createFreeStream(
               },
             });
             continue;
-          }
-
-          if (
-            event.type === "error" &&
-            event.reason !== "aborted" &&
-            quotaMessage &&
-            isFreeUsageLimitMessage(event.error.errorMessage)
-          ) {
-            event.error.errorMessage = quotaMessage;
           }
 
           stream.push(event);

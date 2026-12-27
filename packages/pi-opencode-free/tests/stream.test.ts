@@ -6,7 +6,6 @@ import {
 } from "@earendil-works/pi-ai/compat";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { isProviderRequestPayload } from "../src/request";
-import { isFreeUsageLimitMessage, usageLimitMessage } from "../src/quota";
 import { createFreeStream } from "../src/stream";
 
 const model: Model<"openai-completions"> = {
@@ -178,31 +177,17 @@ describe("OpenCode provider stream boundary", () => {
     expect(onProviderStreamEvent).toHaveBeenCalledTimes(1);
   });
 
-  it("never presents the jittered free-tier Retry-After as a reset time", async () => {
-    const expected = [
-      "OpenCode Free usage limit or request refusal (FreeUsageLimitError).",
-      "Reset time unavailable.",
-    ].join("\n");
-    const retryAfters = [
-      "3600",
-      "4260",
-      "Fri, 23 Oct 2026 13:00:00 GMT",
-      undefined,
-      "invalid",
-    ] as const;
+  it("forwards Pi's native free-usage 429 error without a reset notice", async () => {
+    const fetcher = vi.fn(async () => refusal(429, "FreeUsageLimitError", "3600"));
+    const native = createFreeStream(fetcher, identity);
+    const result = await native(model, summary, options).result();
 
-    for (const retryAfter of retryAfters) {
-      const fetcher = vi.fn(async () => refusal(429, "FreeUsageLimitError", retryAfter));
-      const native = createFreeStream(fetcher, identity);
-      const result = await native(model, summary, options).result();
-      const label = String(retryAfter);
-
-      expect.soft(result.stopReason, label).toBe("error");
-      expect.soft(result.errorMessage, label).toBe(expected);
-      expect.soft(isRetryableAssistantError(result), label).toBe(false);
-      expect.soft(fetcher, label).toHaveBeenCalledTimes(1);
-      expect.soft(result.errorMessage, label).not.toMatch(/Retry-After|https:\/\//u);
-    }
+    expect(result.stopReason).toBe("error");
+    expect(result.errorMessage).toBe(
+      '429: {"type":"FreeUsageLimitError","message":"Provider refused this request"}',
+    );
+    expect(isRetryableAssistantError(result)).toBe(false);
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it("preserves unrelated failures without claiming a quota reset", async () => {
@@ -223,26 +208,6 @@ describe("OpenCode provider stream boundary", () => {
 
       if (status === 429) expect.soft(isRetryableAssistantError(result), label).toBe(true);
     }
-  });
-
-  it("normalizes concurrent free-usage 429 errors independently", async () => {
-    let calls = 0;
-
-    const native = createFreeStream(async () => {
-      calls += 1;
-
-      return calls === 1
-        ? refusal(429, "FreeUsageLimitError", "3600")
-        : refusal(429, "FreeUsageLimitError");
-    }, identity);
-
-    const [first, second] = await Promise.all([
-      native(model, summary, options).result(),
-      native(model, summary, options).result(),
-    ]);
-
-    expect(first.errorMessage).toBe(usageLimitMessage());
-    expect(second.errorMessage).toBe(usageLimitMessage());
   });
 
   it("forwards native tool calls unchanged", async () => {
@@ -426,46 +391,5 @@ describe("OpenCode provider stream boundary", () => {
     }, identity);
 
     expect((await native(model, summary, settings).result()).stopReason).toBe("error");
-  });
-});
-
-describe("native quota error recognition", () => {
-  it("recognizes the actual FreeUsageLimitError tag shapes", () => {
-    const messages = [
-      '429 {"type":"FreeUsageLimitError","message":"Quota reached"}',
-      '429: {"error":{"type":"FreeUsageLimitError"}}',
-    ];
-
-    for (const message of messages) {
-      expect.soft(isFreeUsageLimitMessage(message), message).toBe(true);
-    }
-  });
-  it("leaves unrelated, malformed, or oversized errors unchanged", () => {
-    const messages = [
-      undefined,
-      "",
-      "429 FreeUsageLimitError",
-      '429 {"type":',
-      '429 {"type":"OtherError","message":"FreeUsageLimitError"}',
-      '429 {"type":"OtherError","details":{"type":"FreeUsageLimitError"}}',
-      '429 {"error":null}',
-      '429 {"error":"FreeUsageLimitError"}',
-      `429 ${"x".repeat(16_385)}`,
-    ];
-
-    for (const message of messages) {
-      expect.soft(isFreeUsageLimitMessage(message), String(message).slice(0, 40)).toBe(false);
-    }
-  });
-});
-
-describe("quota error message", () => {
-  const expected = [
-    "OpenCode Free usage limit or request refusal (FreeUsageLimitError).",
-    "Reset time unavailable.",
-  ].join("\n");
-
-  it("reports the limit without presenting a reset time", () => {
-    expect(usageLimitMessage()).toBe(expected);
   });
 });
