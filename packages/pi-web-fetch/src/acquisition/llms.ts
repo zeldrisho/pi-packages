@@ -5,6 +5,7 @@ import {
   fetchCompleteDocument,
   type FetchRemoteDependencies,
 } from "./fetch.ts";
+import { isShellScriptContent } from "./fetch-metadata.ts";
 import { InflightCoalescer } from "../inflight";
 import { validateRemoteUrl } from "../network/network-policy.ts";
 import { pypiProject } from "./pypi.ts";
@@ -170,11 +171,20 @@ function rememberLlmsTxtProbe(origin: string, probe: LlmsTxtProbe): void {
   llmsTxtProbes.set(origin, probe, probe.expires);
 }
 
-function isUsableLlmsTxtIndex(document: CompleteDocument): boolean {
+function isUsableRawText(document: CompleteDocument): boolean {
   return (
     document.extractor === "raw" &&
+    !isShellScriptContent(document.contentType) &&
     !document.shellSuspected &&
     document.markdown.length >= LLMS_TXT_MIN_MARKDOWN_CHARACTERS
+  );
+}
+
+function isMarkdownAlternate(document: CompleteDocument): boolean {
+  return (
+    isUsableRawText(document) &&
+    (document.contentType === "text/markdown" || document.contentType === "text/x-markdown") &&
+    document.markdown.trim().length >= LLMS_TXT_MIN_MARKDOWN_CHARACTERS
   );
 }
 
@@ -260,7 +270,7 @@ async function probeUsableRawText(
           false,
         );
 
-        const available = isUsableLlmsTxtIndex(document) ? document : undefined;
+        const available = isUsableRawText(document) ? document : undefined;
         const result = { document: available, expires: Date.now() + CACHE_TTL_MS };
         rememberLlmsTxtProbe(candidate.href, result);
 
@@ -450,12 +460,7 @@ export async function fetchDocumentWithLlmsTxtSupport(
           false,
         );
 
-        if (
-          alternate.extractor === "raw" &&
-          /^(text\/markdown|text\/x-markdown)(?:;|$)/i.test(alternate.contentType) &&
-          alternate.markdown.trim().length >= LLMS_TXT_MIN_MARKDOWN_CHARACTERS &&
-          !alternate.shellSuspected
-        ) {
+        if (isMarkdownAlternate(alternate)) {
           return {
             ...alternate,
             fragmentTabs: primary.fragmentTabs,
@@ -485,7 +490,7 @@ export async function fetchDocumentWithLlmsTxtSupport(
         ? await probeUsableRawText(markdownAlternate, signal, dependencies)
         : undefined;
 
-    if (alternate && markdownAlternate) {
+    if (alternate && isMarkdownAlternate(alternate)) {
       return {
         ...alternate,
         fragmentTabs: primary.fragmentTabs,

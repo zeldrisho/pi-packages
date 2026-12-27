@@ -202,30 +202,32 @@ describe("web_fetch rendering", () => {
       ...Array.from({ length: 7 }, () => "echo 'line'"),
     ].join("\n");
 
-    for (const expanded of [false, true]) {
-      const shellPreview = tool
-        .renderResult(
-          {
-            content: [{ type: "text", text: `${shellBody}\n\n${notice}` }],
-            details: {
-              ...result.details,
-              contentType: "application/x-sh",
-              extractor: "raw",
-              truncated: true,
-              nextOffset: 6000,
+    for (const contentType of ["application/x-sh", "text/x-sh", "text/x-shellscript"]) {
+      for (const expanded of [false, true]) {
+        const shellPreview = tool
+          .renderResult(
+            {
+              content: [{ type: "text", text: `${shellBody}\n\n${notice}` }],
+              details: {
+                ...result.details,
+                contentType,
+                extractor: "raw",
+                truncated: true,
+                nextOffset: 6000,
+              },
             },
-          },
-          { expanded, isPartial: false },
-          renderTheme,
-        )
-        .render(200)
-        .map((line) => line.trimEnd());
+            { expanded, isPartial: false },
+            renderTheme,
+          )
+          .render(200)
+          .map((line) => line.trimEnd());
 
-      expect(shellPreview).toContain("# Keep this comment");
-      expect(shellPreview).toContain("  printf '%s' '*literal*'");
-      expect(shellPreview).toContain("# Unstyled");
-      expect(shellPreview.filter((line) => line === notice)).toHaveLength(1);
-      expect(shellPreview.some((line) => line.includes("1 more lines"))).toBe(!expanded);
+        expect(shellPreview).toContain("# Keep this comment");
+        expect(shellPreview).toContain("  printf '%s' '*literal*'");
+        expect(shellPreview).toContain("# Unstyled");
+        expect(shellPreview.filter((line) => line === notice)).toHaveLength(1);
+        expect(shellPreview.some((line) => line.includes("1 more lines"))).toBe(!expanded);
+      }
     }
 
     expect(

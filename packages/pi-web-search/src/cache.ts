@@ -25,8 +25,8 @@ interface ExpiringCacheEntry<V> {
 export interface CachePersistence<K, V> {
   /** Directory that holds private cache files, created lazily with 0700 perms. */
   readonly directory: string;
-  /** Serialize a value to bytes for on-disk storage. */
-  serialize(value: V): Uint8Array;
+  /** Serialize a value for disk, or return undefined to keep it in memory only. */
+  serialize(value: V): Uint8Array | undefined;
   /** Deserialize bytes read from disk; throw on corrupt data so it is treated as a miss. */
   deserialize(bytes: Uint8Array): V;
   /** Map a logical cache key to a safe, collision-resistant on-disk filename. */
@@ -280,14 +280,16 @@ export class ExpiringLruCache<K, V> {
 
   #writeToDisk(key: K, value: V, expiresAt: number): void {
     try {
-      const directory = this.persistence!.directory;
-      mkdirSync(directory, { recursive: true, mode: 0o700 });
-      chmodSync(directory, 0o700);
       const payload = this.persistence!.serialize(value);
 
+      if (payload === undefined) return;
       if (payload.byteLength > this.maxBytes * 2 + 65_536) {
         throw new Error("oversized cache payload");
       }
+
+      const directory = this.persistence!.directory;
+      mkdirSync(directory, { recursive: true, mode: 0o700 });
+      chmodSync(directory, 0o700);
       const path = resolveCachePath(directory, this.persistence!.keyToPath(key));
       const temp = `${path}.${randomUUID()}.tmp`;
       writeCacheFile(path, temp, Buffer.concat([encodeExpiresAt(expiresAt), payload]));

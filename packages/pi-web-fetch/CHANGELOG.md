@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Report empty client-rendered app shells as requiring JavaScript instead of failing with a generic extraction error.
 - Show continuation notices in the warning color in both collapsed and expanded fetch results, even when a chunk ends inside a code block.
-- Return shell scripts served as `application/x-sh` as text instead of rejecting them, and display them without interpreting shell syntax as Markdown.
+- Accept shell scripts served as `application/x-sh` and display scripts served as `application/x-sh`, `text/x-sh`, or `text/x-shellscript` literally instead of interpreting their syntax as Markdown.
 
 ## [0.18.3] - 2026-12-11
 

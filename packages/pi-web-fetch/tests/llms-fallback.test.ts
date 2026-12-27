@@ -47,6 +47,8 @@ const LLMS_TXT = [
   .join("\n")
   .repeat(8);
 
+const SHELL_SCRIPT = `#!/bin/sh\n${"echo 'not a document'\n".repeat(20)}`;
+
 function recordingDependencies(respond: (href: string) => IncomingMessage) {
   const requests: string[] = [];
 
@@ -715,6 +717,47 @@ describe("executeWebFetch llms.txt support", () => {
       expect(result.content[0]?.text).toContain("# Example site");
     },
   );
+
+  it.each(["application/x-sh", "text/plain"])(
+    "rejects an advertised Markdown fallback served as %s",
+    async (contentType) => {
+      const path = `/page-${process.pid}`;
+      const url = `https://alternate-${contentType.split("/")[1]}.example.com${path}`;
+      const { dependencies, requests } = recordingDependencies((href) => {
+        if (href === `${url}.md`) return fakeResponse(200, contentType, SHELL_SCRIPT);
+        if (href.endsWith("/llms.txt")) return fakeResponse(404, "text/plain", "Not Found");
+
+        return fakeResponse(200, "text/html", APP_SHELL_HTML, {
+          link: `<${path}.md>; rel="alternate"; type="text/markdown"`,
+        });
+      });
+
+      const result = await executeWebFetch({ url }, undefined, undefined, dependencies);
+      expect(requests).toContain(`${url}.md`);
+      expect(result.details).toMatchObject({ finalUrl: url, markdownAlternateFallback: false });
+      expect(result.content[0]?.text).not.toContain("not a document");
+    },
+  );
+
+  it("neither advertises nor substitutes an llms.txt index served as shell source", async () => {
+    const origin = `https://shell-index-${process.pid}.example.com`;
+    const index = `${origin}/llms.txt`;
+    const { dependencies, requests } = recordingDependencies((href) => {
+      if (href === index) return fakeResponse(200, "application/x-sh", SHELL_SCRIPT);
+      if (href.endsWith("/empty")) return fakeResponse(200, "text/html", APP_SHELL_HTML);
+
+      return fakeResponse(200, "text/plain", "Readable primary page.");
+    });
+
+    for (const path of ["/readable", "/empty"]) {
+      const url = origin + path;
+      const result = await executeWebFetch({ url }, undefined, undefined, dependencies);
+      expect(result.details).toMatchObject({ finalUrl: url, llmsTxtFallback: false });
+      expect(result.details.llmsTxtUrl).toBeUndefined();
+      expect(result.content[0]?.text).not.toContain("not a document");
+    }
+    expect(requests.filter((href) => href === index)).toHaveLength(1);
+  });
 
   it("reuses preferred Markdown for headings without masking fragment tabs", async () => {
     const url = `https://alternate-tabs.example.com/page-${process.pid}`;

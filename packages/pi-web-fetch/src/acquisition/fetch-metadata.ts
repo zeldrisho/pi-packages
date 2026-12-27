@@ -69,6 +69,14 @@ export function normalizeGitHubRawUrl(rawUrl: string): string {
   }
 }
 
+export function isShellScriptContent(contentType: string | undefined): boolean {
+  return (
+    contentType === "application/x-sh" ||
+    contentType === "text/x-sh" ||
+    contentType === "text/x-shellscript"
+  );
+}
+
 export function isMarkdownContent(contentType: string, pathname: string): boolean {
   return (
     /^(?:text|application)\/(?:x-)?markdown$/.test(contentType) ||
