@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+import { isShellScriptContent } from "./acquisition/fetch-metadata.ts";
 import {
   FETCH_MAX_OFFSET_CHARACTERS,
   FETCH_MAX_QUERY_CHARACTERS,
@@ -149,7 +150,7 @@ export default function (pi: ExtensionAPI) {
             content.text,
             expanded,
             theme,
-            context?.isError,
+            context?.isError || isShellScriptContent(result.details?.contentType),
             result.details?.truncated && result.details.nextOffset !== undefined
               ? `[Content truncated. Continue with offset=${result.details.nextOffset} to read the next chunk.]`
               : undefined,

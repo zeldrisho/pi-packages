@@ -3,7 +3,11 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { createReleaseAutomation, runReleaseCli, type PackageInfo } from "../scripts/release.ts";
+import {
+  createReleaseAutomation,
+  runReleaseCli,
+  type PackageInfo,
+} from "../.github/scripts/release.ts";
 
 const temporaryDirectories: string[] = [];
 
@@ -99,16 +103,14 @@ describe("release notes extraction", () => {
 describe("release CLI", () => {
   it("prints the tagged package and writes its release notes under native Node", async () => {
     const root = await createPackageFixture();
-    await mkdir(join(root, "scripts"));
-    await copyFile(
-      new URL("../scripts/release.ts", import.meta.url),
-      join(root, "scripts/release.ts"),
-    );
+    const script = ".github/scripts/release.ts";
+    await mkdir(join(root, ".github/scripts"), { recursive: true });
+    await copyFile(new URL(`../${script}`, import.meta.url), join(root, script));
     const notes = "## 1.0.0\n\n* Initial release\n";
     await writeFile(join(root, "packages/alpha/CHANGELOG.md"), `# Changelog\n\n${notes}`);
 
     const run = (...args: string[]): string =>
-      execFileSync(process.execPath, ["scripts/release.ts", ...args], {
+      execFileSync(process.execPath, [script, ...args], {
         cwd: root,
         encoding: "utf8",
       });

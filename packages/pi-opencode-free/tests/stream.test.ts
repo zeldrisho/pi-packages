@@ -4,15 +4,8 @@ import {
   type Model,
   type SimpleStreamOptions,
 } from "@earendil-works/pi-ai/compat";
-import { execFileSync } from "node:child_process";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { isProviderRequestPayload } from "../src/request";
-import {
-  formatResetTime,
-  quotaResetAt,
-  isFreeUsageLimitMessage,
-  usageLimitMessage,
-} from "../src/quota";
 import { createFreeStream } from "../src/stream";
 
 const model: Model<"openai-completions"> = {
@@ -184,35 +177,17 @@ describe("OpenCode provider stream boundary", () => {
     expect(onProviderStreamEvent).toHaveBeenCalledTimes(1);
   });
 
-  it("reports a usage limit with or without a usable Retry-After", async () => {
-    const now = Date.parse("2026-10-23T12:00:00Z");
-    const retryAfters = ["3600", "Fri, 23 Oct 2026 13:00:00 GMT", undefined, "invalid"] as const;
+  it("forwards Pi's native free-usage 429 error without a reset notice", async () => {
+    const fetcher = vi.fn(async () => refusal(429, "FreeUsageLimitError", "3600"));
+    const native = createFreeStream(fetcher, identity);
+    const result = await native(model, summary, options).result();
 
-    for (const retryAfter of retryAfters) {
-      const clock = vi.spyOn(Date, "now").mockReturnValue(now);
-
-      try {
-        const fetcher = vi.fn(async () => refusal(429, "FreeUsageLimitError", retryAfter));
-        const native = createFreeStream(fetcher, identity);
-        const result = await native(model, summary, options).result();
-        const label = String(retryAfter);
-
-        const reset =
-          retryAfter === "3600" || retryAfter?.startsWith("Fri")
-            ? `Reset time: ${formatResetTime(Date.parse("2026-10-23T13:00:00Z"))}.`
-            : "Reset time unavailable.";
-
-        expect.soft(result.stopReason, label).toBe("error");
-        expect
-          .soft(result.errorMessage, label)
-          .toBe(`OpenCode Free usage limit or request refusal (FreeUsageLimitError).\n${reset}`);
-        expect.soft(isRetryableAssistantError(result), label).toBe(false);
-        expect.soft(fetcher, label).toHaveBeenCalledTimes(1);
-        expect.soft(result.errorMessage, label).not.toMatch(/Retry-After|https:\/\//u);
-      } finally {
-        clock.mockRestore();
-      }
-    }
+    expect(result.stopReason).toBe("error");
+    expect(result.errorMessage).toBe(
+      '429: {"type":"FreeUsageLimitError","message":"Provider refused this request"}',
+    );
+    expect(isRetryableAssistantError(result)).toBe(false);
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it("preserves unrelated failures without claiming a quota reset", async () => {
@@ -233,26 +208,6 @@ describe("OpenCode provider stream boundary", () => {
 
       if (status === 429) expect.soft(isRetryableAssistantError(result), label).toBe(true);
     }
-  });
-
-  it("keeps quota timing scoped to each concurrent request", async () => {
-    let calls = 0;
-
-    const native = createFreeStream(async () => {
-      calls += 1;
-
-      return calls === 1
-        ? refusal(429, "FreeUsageLimitError", "3600")
-        : refusal(429, "FreeUsageLimitError");
-    }, identity);
-
-    const [first, second] = await Promise.all([
-      native(model, summary, options).result(),
-      native(model, summary, options).result(),
-    ]);
-
-    expect(first.errorMessage).toContain("Reset time:");
-    expect(second.errorMessage).toContain("Reset time unavailable.");
   });
 
   it("forwards native tool calls unchanged", async () => {
@@ -436,139 +391,5 @@ describe("OpenCode provider stream boundary", () => {
     }, identity);
 
     expect((await native(model, summary, settings).result()).stopReason).toBe("error");
-  });
-});
-
-describe("quota reset formatting", () => {
-  const resetAt = Date.parse("2026-10-24T00:00:00Z");
-
-  it("uses the Pi process's locale and timezone by default", () => {
-    expect(formatResetTime(resetAt)).toBe(
-      new Intl.DateTimeFormat(undefined, {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        hourCycle: "h23",
-        minute: "2-digit",
-        timeZoneName: "short",
-      }).format(resetAt),
-    );
-    expect(formatResetTime(resetAt + 37_000)).toBe(formatResetTime(resetAt));
-  });
-
-  it("inherits host locale and timezone from a fresh Pi process", () => {
-    const samples = [
-      ["de_DE.UTF-8", "de-DE", "Europe/Berlin", "02:00"],
-      ["en_US.UTF-8", "en-US", "America/New_York", "20:00"],
-      ["en_US.UTF-8", "en-US", "UTC", "00:00"],
-    ] as const;
-
-    for (const [language, locale, timeZone, clock] of samples) {
-      const source = new URL("../src/quota.ts", import.meta.url).href;
-      const label = `${language} ${timeZone}`;
-
-      const code = `
-      import { formatResetTime } from ${JSON.stringify(source)};
-      const formatter = new Intl.DateTimeFormat(undefined, {
-        year: "numeric", month: "short", day: "numeric",
-        hour: "2-digit", hourCycle: "h23", minute: "2-digit", timeZoneName: "short",
-      });
-      console.log(formatResetTime(${resetAt}));
-      console.log(formatter.format(${resetAt}));
-      console.log(formatter.resolvedOptions().locale);
-      console.log(formatter.resolvedOptions().timeZone);
-    `;
-
-      const lines = execFileSync(process.execPath, ["--input-type=module", "-e", code], {
-        encoding: "utf8",
-        env: { ...process.env, LANG: language, LC_ALL: language, TZ: timeZone },
-      })
-        .trim()
-        .split("\n");
-
-      expect.soft(lines[0], label).toBe(lines[1]);
-      expect.soft(lines[0], label).toContain(clock);
-      expect.soft(lines[0], label).not.toMatch(/AM|PM|\d{2}:\d{2}:\d{2}/u);
-      expect.soft(lines[2], label).toBe(locale);
-      expect.soft(lines[3], label).toBe(timeZone);
-    }
-  });
-
-  it("uses locale-specific formatting and daylight-saving rules", () => {
-    const german = new Intl.DateTimeFormat("de-DE", {
-      dateStyle: "medium",
-      timeStyle: "long",
-      timeZone: "Europe/Berlin",
-    });
-
-    expect(formatResetTime(resetAt, german)).toBe(german.format(resetAt));
-
-    const newYork = new Intl.DateTimeFormat("en-US", {
-      dateStyle: "medium",
-      timeStyle: "long",
-      timeZone: "America/New_York",
-    });
-
-    expect(formatResetTime(Date.parse("2026-03-08T07:00:00Z"), newYork)).toContain(
-      "3:00:00 AM EDT",
-    );
-  });
-});
-
-describe("native quota error recognition", () => {
-  it("recognizes the actual FreeUsageLimitError tag shapes", () => {
-    const messages = [
-      '429 {"type":"FreeUsageLimitError","message":"Quota reached"}',
-      '429: {"error":{"type":"FreeUsageLimitError"}}',
-    ];
-
-    for (const message of messages) {
-      expect.soft(isFreeUsageLimitMessage(message), message).toBe(true);
-    }
-  });
-  it("leaves unrelated, malformed, or oversized errors unchanged", () => {
-    const messages = [
-      undefined,
-      "",
-      "429 FreeUsageLimitError",
-      '429 {"type":',
-      '429 {"type":"OtherError","message":"FreeUsageLimitError"}',
-      '429 {"type":"OtherError","details":{"type":"FreeUsageLimitError"}}',
-      '429 {"error":null}',
-      '429 {"error":"FreeUsageLimitError"}',
-      `429 ${"x".repeat(16_385)}`,
-    ];
-
-    for (const message of messages) {
-      expect.soft(isFreeUsageLimitMessage(message), String(message).slice(0, 40)).toBe(false);
-    }
-  });
-});
-
-describe("quota timing", () => {
-  const now = Date.parse("2026-10-23T12:00:00Z");
-  it("rejects invalid or past Retry-After values", () => {
-    const values = [
-      "-1",
-      "Infinity",
-      "NaN",
-      "1e20",
-      "999999999999999999",
-      "Thu, 22 Oct 2026 12:00:00 GMT",
-      "",
-      "garbage",
-    ];
-
-    for (const value of values) {
-      expect.soft(quotaResetAt(new Headers({ "retry-after": value }), now), value).toBeUndefined();
-    }
-  });
-  it("preserves a zero or fractional retry delay", () => {
-    expect(quotaResetAt(new Headers({ "retry-after": "0" }), now)).toBe(now);
-    expect(quotaResetAt(new Headers({ "retry-after": "0.5" }), now)).toBe(now + 500);
-    expect(usageLimitMessage(new Headers(), now)).toBe(
-      "OpenCode Free usage limit or request refusal (FreeUsageLimitError).\nReset time unavailable.",
-    );
   });
 });

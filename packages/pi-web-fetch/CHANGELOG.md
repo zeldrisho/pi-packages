@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.4] - 2026-12-27
+
+### Fixed
+
+- Report empty client-rendered app shells as requiring JavaScript instead of failing with a generic extraction error.
+- Show continuation notices in the warning color in both collapsed and expanded fetch results, even when a chunk ends inside a code block.
+- Accept shell scripts served as `application/x-sh` and display scripts served as `application/x-sh`, `text/x-sh`, or `text/x-shellscript` literally instead of interpreting their syntax as Markdown.
+
 ## [0.18.3] - 2026-12-11
 
 ### Fixed
@@ -413,7 +421,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add bounded public page fetching ([b979496](https://github.com/zeldrisho/pi-packages/commit/b979496b32de1cead172ba570307e4a4a7b3421d))
 
-[Unreleased]: https://github.com/zeldrisho/pi-packages/compare/pi-web-fetch-v0.18.3...HEAD
+[Unreleased]: https://github.com/zeldrisho/pi-packages/compare/pi-web-fetch-v0.18.4...HEAD
+[0.18.4]: https://github.com/zeldrisho/pi-packages/compare/pi-web-fetch-v0.18.3...pi-web-fetch-v0.18.4
 [0.18.3]: https://github.com/zeldrisho/pi-packages/compare/pi-web-fetch-v0.18.2...pi-web-fetch-v0.18.3
 [0.18.2]: https://github.com/zeldrisho/pi-packages/compare/pi-web-fetch-v0.18.1...pi-web-fetch-v0.18.2
 [0.18.1]: https://github.com/zeldrisho/pi-packages/compare/pi-web-fetch-v0.18.0...pi-web-fetch-v0.18.1

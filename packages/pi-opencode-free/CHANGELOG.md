@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-27
+
+### Changed
+
+- Show Pi's native free-usage error instead of a custom reset notice.
+
 ## [0.6.0] - 2026-11-20
 
 ### Changed
@@ -112,7 +118,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Discover free models through Pi's native OpenCode catalog from pi.dev instead of models.dev, preserving Pi's capabilities and compatibility metadata.
 
-[Unreleased]: https://github.com/zeldrisho/pi-packages/compare/pi-opencode-free-v0.6.0...HEAD
+[Unreleased]: https://github.com/zeldrisho/pi-packages/compare/pi-opencode-free-v0.6.1...HEAD
+[0.6.1]: https://github.com/zeldrisho/pi-packages/compare/pi-opencode-free-v0.6.0...pi-opencode-free-v0.6.1
 [0.6.0]: https://github.com/zeldrisho/pi-packages/compare/pi-opencode-free-v0.5.0...pi-opencode-free-v0.6.0
 [0.5.0]: https://github.com/zeldrisho/pi-packages/compare/pi-opencode-free-v0.4.0...pi-opencode-free-v0.5.0
 [0.4.0]: https://github.com/zeldrisho/pi-packages/compare/pi-opencode-free-v0.3.3...pi-opencode-free-v0.4.0

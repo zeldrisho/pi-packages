@@ -89,7 +89,6 @@ export function isReusableSessionId(id: string, now: number): boolean {
  * @param value - Untrusted parsed JSON value
  * @returns Whether the value is a non-null, non-array object
  */
-// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- narrow untrusted JSON at the storage boundary
 function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

@@ -38,7 +38,7 @@ existing GitHub release is found, it must match the tag, commit, and expected
 title. Published versions are immutable, so investigate any mismatch rather than
 attempting to overwrite or republish them.
 
-The tag name and manifest version must match. Publishing is automatic: the `publish` environment currently has no manual approval, so verify the package and version before pushing the tag. `scripts/release.ts notes <package> <file>` extracts the released changelog section for the release notes.
+The tag name and manifest version must match. Publishing is automatic: the `publish` environment currently has no manual approval, so verify the package and version before pushing the tag. The workflow uses [`.github/scripts/release.ts`](../.github/scripts/release.ts) to extract the released changelog section for the release notes.
 
 ## Changelogs
 

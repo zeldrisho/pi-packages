@@ -15,5 +15,5 @@
     // @types package; Node globals (process, Buffer, ...) must be explicit.
     "types": ["node"]
   },
-  "include": ["scripts", "tests"]
+  "include": [".github/scripts", "scripts", "tests"]
 }

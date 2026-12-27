@@ -93,7 +93,6 @@ function isAction(value: unknown): value is Action {
  * @param value - The value to check
  * @returns `true` if the value is a non-null object and not an array
  */
-// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- narrow untrusted JSON at the parse boundary
 function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

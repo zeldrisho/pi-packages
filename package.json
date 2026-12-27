@@ -8,7 +8,6 @@
     "prepare": "vp config"
   },
   "devDependencies": {
-    "@cloudflare/oxlint-config": "^0.2.0",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",

@@ -5,6 +5,7 @@ import {
   fetchCompleteDocument,
   type FetchRemoteDependencies,
 } from "./fetch.ts";
+import { isShellScriptContent } from "./fetch-metadata.ts";
 import { InflightCoalescer } from "../inflight";
 import { validateRemoteUrl } from "../network/network-policy.ts";
 import { pypiProject } from "./pypi.ts";
@@ -170,9 +171,10 @@ function rememberLlmsTxtProbe(origin: string, probe: LlmsTxtProbe): void {
   llmsTxtProbes.set(origin, probe, probe.expires);
 }
 
-function isUsableLlmsTxtIndex(document: CompleteDocument): boolean {
+function isUsableRawText(document: CompleteDocument): boolean {
   return (
     document.extractor === "raw" &&
+    !isShellScriptContent(document.contentType) &&
     !document.shellSuspected &&
     document.markdown.length >= LLMS_TXT_MIN_MARKDOWN_CHARACTERS
   );
@@ -260,7 +262,7 @@ async function probeUsableRawText(
           false,
         );
 
-        const available = isUsableLlmsTxtIndex(document) ? document : undefined;
+        const available = isUsableRawText(document) ? document : undefined;
         const result = { document: available, expires: Date.now() + CACHE_TTL_MS };
         rememberLlmsTxtProbe(candidate.href, result);
 
@@ -349,7 +351,7 @@ export async function fetchDocumentWithLlmsTxtSupport(
 
     // PyPI project acquisition uses its own public API fallback rather than probing site indexes.
     if (isGitHubLikeHost(url.hostname) || pypiProject(url)) {
-      // oxlint-disable-next-line typescript/return-await -- fetch failures must not fall through and retry this URL
+      // Don't await here: fetch failures must propagate rather than retry this URL.
       return fetchCompleteDocument(rawUrl, signal, dependencies);
     }
   } catch (error) {
