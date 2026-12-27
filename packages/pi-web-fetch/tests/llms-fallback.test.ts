@@ -684,13 +684,20 @@ describe("executeWebFetch llms.txt support", () => {
     expect(result.details.finalUrl).toBe("https://htmllink.example.com/site/llms.txt");
   });
 
-  it.each(["low-quality", "empty"] as const)(
-    "serves advertised Markdown when the HTML extraction is %s",
-    async (quality) => {
+  it.each([
+    ["low-quality", "text/markdown"],
+    ["empty", "text/markdown"],
+    ["empty", "text/plain"],
+    ["empty", "application/markdown"],
+    ["empty", "application/x-markdown"],
+    ["empty", "text/vnd.daringfireball.markdown"],
+  ])(
+    "serves advertised Markdown when the HTML extraction is %s and the alternate is %s",
+    async (quality, contentType) => {
       const path = `/page-${process.pid}`;
-      const requested = `https://${quality}-alternate.example.com${path}`;
+      const requested = `https://${quality}-${contentType.replace("/", "-")}-alternate.example.com${path}`;
       const { dependencies, requests } = recordingDependencies((href) => {
-        if (href === `${requested}.md`) return fakeResponse(200, "text/markdown", LLMS_TXT);
+        if (href === `${requested}.md`) return fakeResponse(200, contentType, LLMS_TXT);
 
         if (href.endsWith("/llms.txt")) return fakeResponse(404, "text/plain", "Not Found");
 
@@ -718,26 +725,23 @@ describe("executeWebFetch llms.txt support", () => {
     },
   );
 
-  it.each(["application/x-sh", "text/plain"])(
-    "rejects an advertised Markdown fallback served as %s",
-    async (contentType) => {
-      const path = `/page-${process.pid}`;
-      const url = `https://alternate-${contentType.split("/")[1]}.example.com${path}`;
-      const { dependencies, requests } = recordingDependencies((href) => {
-        if (href === `${url}.md`) return fakeResponse(200, contentType, SHELL_SCRIPT);
-        if (href.endsWith("/llms.txt")) return fakeResponse(404, "text/plain", "Not Found");
+  it("rejects an advertised Markdown fallback served as application/x-sh", async () => {
+    const path = `/page-${process.pid}`;
+    const url = `https://alternate-x-sh.example.com${path}`;
+    const { dependencies, requests } = recordingDependencies((href) => {
+      if (href === `${url}.md`) return fakeResponse(200, "application/x-sh", SHELL_SCRIPT);
+      if (href.endsWith("/llms.txt")) return fakeResponse(404, "text/plain", "Not Found");
 
-        return fakeResponse(200, "text/html", APP_SHELL_HTML, {
-          link: `<${path}.md>; rel="alternate"; type="text/markdown"`,
-        });
+      return fakeResponse(200, "text/html", APP_SHELL_HTML, {
+        link: `<${path}.md>; rel="alternate"; type="text/markdown"`,
       });
+    });
 
-      const result = await executeWebFetch({ url }, undefined, undefined, dependencies);
-      expect(requests).toContain(`${url}.md`);
-      expect(result.details).toMatchObject({ finalUrl: url, markdownAlternateFallback: false });
-      expect(result.content[0]?.text).not.toContain("not a document");
-    },
-  );
+    const result = await executeWebFetch({ url }, undefined, undefined, dependencies);
+    expect(requests).toContain(`${url}.md`);
+    expect(result.details).toMatchObject({ finalUrl: url, markdownAlternateFallback: false });
+    expect(result.content[0]?.text).not.toContain("not a document");
+  });
 
   it("neither advertises nor substitutes an llms.txt index served as shell source", async () => {
     const origin = `https://shell-index-${process.pid}.example.com`;

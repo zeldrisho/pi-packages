@@ -42,7 +42,6 @@ function document(url: string, markdown: string, shellSuspected = false): Comple
 describe("web_fetch disk cache", () => {
   let directory = "";
   beforeEach(async () => {
-    vi.resetModules();
     directory = await mkdtemp(join(tmpdir(), "pi-web-fetch-cache-"));
   });
   afterEach(async () => {
@@ -146,30 +145,6 @@ describe("web_fetch disk cache", () => {
       expect(raw.details.cacheStatus).toBe("hit");
       expect(raw.content[0].text).toContain("cached raw text");
     } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it("keeps directly fetched shell source out of the shared disk cache", async () => {
-    vi.stubEnv("XDG_CACHE_HOME", directory);
-    const { createFetchHarness } = await import("./harness.ts");
-    const { executeWebFetch } = await import("../src/service.ts");
-    const harness = createFetchHarness();
-
-    try {
-      await harness.start();
-      const url = `${harness.origin()}/install.sh`;
-      const fetch = () => executeWebFetch({ url }, undefined, undefined, harness.dependencies());
-
-      expect((await fetch()).details).toMatchObject({
-        contentType: "application/x-sh",
-        cacheStatus: "miss",
-      });
-      expect((await fetch()).details.cacheStatus).toBe("hit");
-      const legacyPath = join(directory, "pi-web-fetch", stableKeyHash(canonicalKey({ url })));
-      await expect(stat(legacyPath)).rejects.toMatchObject({ code: "ENOENT" });
-    } finally {
-      await harness.stop();
       vi.unstubAllEnvs();
     }
   });

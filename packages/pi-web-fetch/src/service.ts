@@ -17,7 +17,6 @@ import {
 import { revalidateCompleteDocument, type FetchRemoteDependencies } from "./acquisition/fetch.ts";
 import {
   isMarkdownContent,
-  isShellScriptContent,
   lineFragmentOffsets,
   markdownFragmentOffsets,
 } from "./acquisition/fetch-metadata.ts";
@@ -450,18 +449,14 @@ function isCompleteDocument(value: CompleteDocument): boolean {
 
 const fetchCachePersistence: CachePersistence<string, CompleteDocument> = {
   directory: resolveCacheDirectory("pi-web-fetch"),
-  serialize: (document) => {
-    // Older versions share this directory but would render cached shell source as Markdown.
-    if (isShellScriptContent(document.contentType)) return undefined;
-
-    return encoder.encode(
+  serialize: (document) =>
+    encoder.encode(
       JSON.stringify(
         document.extractor === "raw"
           ? document
           : { ...document, htmlExtractionCacheVersion: HTML_EXTRACTION_CACHE_VERSION },
       ),
-    );
-  },
+    ),
   // SAFETY: JSON is validated immediately below before entering the cache.
   deserialize: (bytes) => JSON.parse(new TextDecoder().decode(bytes)) as CompleteDocument,
   validate: isCompleteDocument,

@@ -180,14 +180,6 @@ function isUsableRawText(document: CompleteDocument): boolean {
   );
 }
 
-function isMarkdownAlternate(document: CompleteDocument): boolean {
-  return (
-    isUsableRawText(document) &&
-    (document.contentType === "text/markdown" || document.contentType === "text/x-markdown") &&
-    document.markdown.trim().length >= LLMS_TXT_MIN_MARKDOWN_CHARACTERS
-  );
-}
-
 function toAbsoluteUrl(value: string): URL | undefined {
   try {
     return new URL(value);
@@ -460,7 +452,12 @@ export async function fetchDocumentWithLlmsTxtSupport(
           false,
         );
 
-        if (isMarkdownAlternate(alternate)) {
+        if (
+          alternate.extractor === "raw" &&
+          /^(text\/markdown|text\/x-markdown)(?:;|$)/i.test(alternate.contentType) &&
+          alternate.markdown.trim().length >= LLMS_TXT_MIN_MARKDOWN_CHARACTERS &&
+          !alternate.shellSuspected
+        ) {
           return {
             ...alternate,
             fragmentTabs: primary.fragmentTabs,
@@ -490,7 +487,7 @@ export async function fetchDocumentWithLlmsTxtSupport(
         ? await probeUsableRawText(markdownAlternate, signal, dependencies)
         : undefined;
 
-    if (alternate && isMarkdownAlternate(alternate)) {
+    if (alternate && markdownAlternate) {
       return {
         ...alternate,
         fragmentTabs: primary.fragmentTabs,
