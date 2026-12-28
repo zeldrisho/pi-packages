@@ -77,6 +77,12 @@ The experimental transport uses Node HTTPS with a gateway-compatible cipher list
 
 Session identifiers use the clock for their timestamp and cryptographic seed material for their suffix. The provider persists an identity privately below the Pi agent directory and reuses it for a local thirty-day retention window with two days of future-clock tolerance. Persistence is best-effort, and temporary writes are atomic and cleaned up after failure. Neither persistence nor the retention window guarantees service access or resets limits.
 
+### FPT AI Factory
+
+`pi-fpt` registers a native provider (`fpt`) backed by Pi's OpenAI Chat Completions implementation and the `https://token-api.fpt.ai/v1` gateway. It authenticates with a stored API key or `FPT_API_KEY` and sends that key to discovery when configured. Streaming, tools, cancellation, usage, and provider error formatting stay in Pi's adapter. Models advertise `max_tokens`, disable `store` and developer-role messages, and expose catalog pricing per million tokens. Image input is advertised only when the catalog entry lists an image modality.
+
+Discovery reads the gateway's `/models` response and keeps only chat models; embeddings, rerankers, speech, and decision entries are filtered out. Malformed or duplicate entries are ignored, and empty, unrecognized, transport, HTTP, parsing, timeout, and cancellation outcomes are classified without exposing response bodies or credentials. The bundled catalog seeds `/model` before the first refresh. Successful catalogs persist through Pi's model store with the remote `Last-Modified` time, are cached for four hours, and stay scoped to the effective endpoint, including a `models.json` override. HTTP failures preserve a known catalog and advance its check time while remaining retryable when no `lastModified` exists; transport, parsing, timeout, and cancellation failures do not advance freshness. In-memory state retains the latest successful snapshot when persistence is unavailable.
+
 ## Free-tier gateway contract
 
 Bun compatibility is empirical, not evidence of entitlement. Measured on 2026-10-28 against CLI 2.2.0:

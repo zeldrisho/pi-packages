@@ -6,6 +6,7 @@ Monorepo for my personal Pi extensions, prompt templates, and themes.
 
 | Package                                         | Type            | Purpose                                                | Install                                      |
 | ----------------------------------------------- | --------------- | ------------------------------------------------------ | -------------------------------------------- |
+| [`pi-fpt`](packages/pi-fpt)                     | Extension       | Use FPT AI Factory serverless models                   | `pi install npm:@zeldrisho/pi-fpt`           |
 | [`pi-gate`](packages/pi-gate)                   | Extension       | Block or confirm bash commands from a user JSON config | `pi install npm:@zeldrisho/pi-gate`          |
 | [`pi-opencode-free`](packages/pi-opencode-free) | Extension       | Use OpenCode's free-tier models                        | `pi install npm:@zeldrisho/pi-opencode-free` |
 | [`pi-web-fetch`](packages/pi-web-fetch)         | Extension       | Fetch public web pages as bounded Markdown             | `pi install npm:@zeldrisho/pi-web-fetch`     |
