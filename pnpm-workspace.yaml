@@ -6,19 +6,6 @@ catalogMode: prefer
 # Delay newly published dependencies long enough for ecosystem review and block
 # less trustworthy resolution paths or provenance downgrades.
 minimumReleaseAge: 10080
-minimumReleaseAgeExclude:
-  # Urgent Windows security fix; remove after 2026-12-06 03:57:01 UTC.
-  - cross-spawn@7.1.2
-  - vite-plus
-  - "@voidzero-dev/*"
-  - oxlint
-  - "@oxlint/*"
-  - tsrs
-  - "@tsrs/*"
-  - oxfmt
-  - "@oxfmt/*"
-  - vitest
-  - "@vitest/*"
 trustPolicy: no-downgrade
 trustPolicyExclude:
   # pnpm ranks the staged tsrs bootstrap above subsequent OIDC releases.
@@ -33,13 +20,13 @@ allowBuilds:
   protobufjs: false
 
 catalog:
-  "@earendil-works/pi-ai": "^1.6.0"
-  "@earendil-works/pi-coding-agent": "^1.6.0"
-  "@earendil-works/pi-tui": "^1.6.0"
+  "@earendil-works/pi-ai": "^1.10.0"
+  "@earendil-works/pi-coding-agent": "^1.10.0"
+  "@earendil-works/pi-tui": "^1.10.0"
   # Keep Node types aligned with the current LTS major used in CI.
-  "@types/node": "^26.6.6"
-  typebox: "^1.4.7"
-  typescript: "^7.0.2"
+  "@types/node": "^26.6.12"
+  typebox: "^1.4.10"
+  typescript: "^7.1.2"
   vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
   vite-plus: 1.12.0
 
@@ -49,10 +36,18 @@ overrides:
   # condition on every catalog or lockfile bump and drop the override in the
   # same change. tests/repository-contract.test.ts fails when an overridden
   # package disappears from the dependency graph.
-  # GHSA-ghv9-86vm-4v8m: remove once Pi's coding agent and MCP dependencies
-  # both resolve to patched cross-spawn versions without this override.
-  cross-spawn@7.0.x: "7.1.2"
   # GHSA-cf2h-pxjq-68xw / GHSA-hqmv-qgp3-jx75 / GHSA-3924-r96c-gp9w:
   # remove once Pi's coding agent pins minimatch 11.0.10 or a newer patched version.
-  "@earendil-works/pi-coding-agent>minimatch@11.0.3": "11.0.10"
+  "@earendil-works/pi-coding-agent>minimatch@11.0.9": "11.0.10"
   vite@*: "catalog:"
+minimumReleaseAgeExclude:
+  - vite-plus
+  - "@voidzero-dev/*"
+  - oxlint
+  - "@oxlint/*"
+  - tsrs
+  - "@tsrs/*"
+  - oxfmt
+  - "@oxfmt/*"
+  - vitest
+  - "@vitest/*"
