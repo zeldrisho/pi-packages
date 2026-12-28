@@ -119,12 +119,10 @@ export function documentationMarkdownUrl(value: string): URL | undefined {
 
   if (!url || url.protocol !== "https:" || url.username || url.password || url.port) return;
 
-  if (
-    !(
-      (url.hostname === "nextjs.org" || url.hostname === "vercel.com") &&
-      (url.pathname === "/docs" || url.pathname.startsWith("/docs/"))
-    )
-  ) {
+  if (!(
+    (url.hostname === "nextjs.org" || url.hostname === "vercel.com") &&
+    (url.pathname === "/docs" || url.pathname.startsWith("/docs/"))
+  )) {
     return;
   }
 

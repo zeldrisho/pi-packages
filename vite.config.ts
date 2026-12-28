@@ -1,10 +1,7 @@
-import { join } from "node:path";
 import { defineConfig } from "vite-plus";
 
-// Anchor paths on this file's location so the same config works when vp
-// invokes tests from the repository root and from inside packages/<name>/.
-const repoRoot = import.meta.dirname;
 const webFetch = "packages/pi-web-fetch";
+const generatedAnubisFiles = [`${webFetch}/workers/anubis-{solver,worker}.js`];
 
 function buildWorker(challenge: "anubis" | "aws-waf"): string {
   return [
@@ -19,7 +16,9 @@ function buildWorker(challenge: "anubis" | "aws-waf"): string {
 
 export default defineConfig({
   test: {
-    setupFiles: [join(repoRoot, "tests", "cache-env.setup.ts")],
+    // Resolve the shared setup from the repo even when invoked from a package.
+    root: import.meta.dirname,
+    setupFiles: ["./tests/cache-env.setup.ts"],
   },
   run: {
     // Preserve the previous uncached behavior of the maintenance scripts.
@@ -43,48 +42,15 @@ export default defineConfig({
     },
   },
   fmt: {
-    ignorePatterns: [
-      "dist/**",
-      "packages/pi-web-fetch/workers/anubis-solver.js",
-      "packages/pi-web-fetch/workers/anubis-worker.js",
-      "pnpm-lock.yaml",
-      ".github/workflows/*.lock.yml",
-      ".agent/**",
-      ".agents/**",
-      ".claude/**",
-      ".codex/**",
-      ".continue/**",
-      ".cursor/**",
-      ".gemini/**",
-      ".opencode/**",
-      ".pi/**",
-      ".roo/**",
-      ".vite-hooks/**",
-      ".windsurf/**",
-    ],
+    ignorePatterns: [...generatedAnubisFiles, "pnpm-lock.yaml"],
     printWidth: 100,
     tabWidth: 2,
     useTabs: false,
   },
   lint: {
-    ignorePatterns: [
-      "**/node_modules/**",
-      "dist/**",
-      "packages/pi-web-fetch/workers/anubis-solver.js",
-      "packages/pi-web-fetch/workers/anubis-worker.js",
-      ".agent/**",
-      ".agents/**",
-      ".claude/**",
-      ".codex/**",
-      ".continue/**",
-      ".cursor/**",
-      ".gemini/**",
-      ".opencode/**",
-      ".pi/**",
-      ".roo/**",
-      ".vite-hooks/**",
-      ".windsurf/**",
-    ],
+    ignorePatterns: generatedAnubisFiles,
+    jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
+    rules: { "vite-plus/prefer-vite-plus-imports": "error" },
     options: {
       typeAware: true,
       typeCheck: true,

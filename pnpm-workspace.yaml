@@ -9,6 +9,16 @@ minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
   # Urgent Windows security fix; remove after 2026-12-06 03:57:01 UTC.
   - cross-spawn@7.1.2
+  - vite-plus
+  - "@voidzero-dev/*"
+  - oxlint
+  - "@oxlint/*"
+  - tsrs
+  - "@tsrs/*"
+  - oxfmt
+  - "@oxfmt/*"
+  - vitest
+  - "@vitest/*"
 trustPolicy: no-downgrade
 trustPolicyExclude:
   # pnpm ranks the staged tsrs bootstrap above subsequent OIDC releases.
@@ -30,9 +40,8 @@ catalog:
   "@types/node": "^26.6.6"
   typebox: "^1.4.7"
   typescript: "^7.0.2"
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8000
-  vite-plus: 1.7.0
-  vitest: 5.1.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  vite-plus: 1.12.0
 
 overrides:
   # Dependency-override lifecycle, tracked in issue #37
@@ -47,12 +56,3 @@ overrides:
   # remove once Pi's coding agent pins minimatch 11.0.10 or a newer patched version.
   "@earendil-works/pi-coding-agent>minimatch@11.0.3": "11.0.10"
   vite@*: "catalog:"
-  vitest@*: "catalog:"
-
-peerDependencyRules:
-  allowAny:
-    - vite
-    - vitest
-  allowedVersions:
-    vite: "*"
-    vitest: "*"

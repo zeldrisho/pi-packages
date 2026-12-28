@@ -82,11 +82,10 @@ describe("web_fetch cancellation", () => {
       ]);
 
       expect(extractionStarted).toBe(true);
-      const rejection = expect(pending).rejects.toThrow(message);
 
       if (trigger === "deadline") await vi.advanceTimersByTimeAsync(1000);
       else controller.abort();
-      await rejection;
+      await expect(pending).rejects.toThrow(message);
     } finally {
       vi.useRealTimers();
     }
