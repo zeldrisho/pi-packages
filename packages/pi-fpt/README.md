@@ -38,6 +38,8 @@ Alternatively, run `/login` in Pi and choose **FPT AI Factory** to store the key
 
 The bundled model list is refreshed from `GET https://token-api.fpt.ai/v1/models` when Pi refreshes providers and is cached for four hours. The last successful catalog is kept for offline use, and a bundled catalog remains available before the first refresh. Embeddings, rerankers, speech, and decision models are omitted from the chat model picker. Pi displays prices per million tokens from the catalog.
 
+Use `/thinking` to change effort. FPT models are matched to Pi's built-in catalog for thinking levels when possible. If neither FPT nor Pi identifies a model's thinking support, Pi uses its normal startup default (`medium`) unless you've configured another level. For an unmatched model that rejects `reasoning_effort`, select `off`. Older cached entries pick up thinking metadata on the next successful FPT catalog refresh.
+
 Requests use Pi's OpenAI Chat Completions implementation with FPT-compatible parameters (`max_tokens`, no `store`, and `system` messages instead of `developer`). Streaming and tool calling work for models whose catalog entry supports them; image inputs are offered for models with image input capability. Responses that exhaust your wallet or hit rate limits are surfaced as Pi request errors (`402` and `429`).
 
 To point at a different gateway URL from your FPT portal, override the provider endpoint in `models.json`:

@@ -6,6 +6,8 @@ import {
   type OpenAICompletionsCompat,
 } from "@earendil-works/pi-ai";
 
+import { resolveThinking } from "./thinking.ts";
+
 /** Provider id used by `/model` and the provider-scoped request adapter. */
 export const PROVIDER_ID = "fpt";
 
@@ -320,8 +322,7 @@ export function initialModels(baseUrl = DEFAULT_BASE_URL): FptChatModel[] {
     },
     contextWindow: seed.contextWindow,
     maxTokens: seed.maxTokens,
-    reasoning: false,
-    compat: { ...FPT_COMPAT },
+    ...thinkingFields(seed.id),
   }));
 }
 
@@ -594,10 +595,11 @@ function parseRemoteEntry(
   const input: ("text" | "image")[] = inputModalities.includes("image")
     ? ["text", "image"]
     : ["text"];
-  const reasoning =
-    value.reasoning === true ||
-    supportedParameters.includes("reasoning") ||
-    supportedParameters.includes("reasoning_effort");
+  const thinking = thinkingFields(id, {
+    slug: typeof value.canonical_slug === "string" ? value.canonical_slug : undefined,
+    reasoning: typeof value.reasoning === "boolean" ? value.reasoning : undefined,
+    parameters: supportedParameters,
+  });
 
   return {
     recognized: true,
@@ -616,10 +618,14 @@ function parseRemoteEntry(
       },
       contextWindow: Math.floor(value.context_length),
       maxTokens: Math.floor(maxCompletionTokens),
-      reasoning,
-      compat: { ...FPT_COMPAT },
+      ...thinking,
     },
   };
+}
+
+function thinkingFields(id: string, options?: Parameters<typeof resolveThinking>[1]) {
+  const { compat, ...metadata } = resolveThinking(id, options);
+  return { ...metadata, compat: { ...FPT_COMPAT, ...compat } };
 }
 
 const NON_CHAT_PATTERN =

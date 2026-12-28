@@ -277,8 +277,8 @@ describe("catalog refresh", () => {
         cost: { input: 0.5, output: 2, cacheRead: 0, cacheWrite: 0 },
         contextWindow: 200_000,
         maxTokens: 16_000,
-        reasoning: false,
-        compat: FPT_COMPAT,
+        reasoning: true,
+        compat: { ...FPT_COMPAT, thinkingFormat: "openai", supportsReasoningEffort: true },
       },
     ]);
     expect(harness.publications).toHaveLength(1);

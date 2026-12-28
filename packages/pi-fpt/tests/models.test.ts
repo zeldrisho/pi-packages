@@ -1,4 +1,5 @@
-import type { AnyModel, Model } from "@earendil-works/pi-ai";
+import { getSupportedThinkingLevels, type AnyModel, type Model } from "@earendil-works/pi-ai";
+import { getBuiltinModel } from "@earendil-works/pi-ai/providers/all";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -92,8 +93,7 @@ describe("initial models", () => {
       expect(model.cost.output).toBeGreaterThanOrEqual(0);
       expect(model.contextWindow).toBeGreaterThan(0);
       expect(model.maxTokens).toBeGreaterThan(0);
-      expect(model.reasoning).toBe(false);
-      expect(model.compat).toEqual(FPT_COMPAT);
+      expect(model.compat).toMatchObject(FPT_COMPAT);
     }
   });
 
@@ -151,8 +151,8 @@ describe("live model discovery", () => {
         cost: { input: 0.28, output: 1.2, cacheRead: 0, cacheWrite: 0 },
         contextWindow: 200_000,
         maxTokens: 16_384,
-        reasoning: false,
-        compat: FPT_COMPAT,
+        reasoning: true,
+        compat: { ...FPT_COMPAT, thinkingFormat: "openai", supportsReasoningEffort: true },
       },
       {
         id: "reasoning-model",
@@ -165,9 +165,49 @@ describe("live model discovery", () => {
         contextWindow: 128_000,
         maxTokens: 32_000,
         reasoning: true,
-        compat: FPT_COMPAT,
+        compat: { ...FPT_COMPAT, thinkingFormat: "openai", supportsReasoningEffort: true },
       },
     ]);
+  });
+
+  it("prefers the upstream Pi model without replacing FPT catalog data", async () => {
+    const native = getBuiltinModel("zai", "glm-5.3");
+    const { fetcher } = createFetcher(() =>
+      Response.json({
+        data: [
+          { ...chatEntry, id: "GLM-5.3", canonical_slug: "z-ai/glm-5.3" },
+          { ...chatEntry, id: "Azure:gpt-4.1-nano", canonical_slug: "open-ai/gpt-4.1-nano-resell" },
+        ],
+      }),
+    );
+    const outcome = await discoverModels(discoveryOptions(fetcher));
+    const [glm, nano] = outcome.models ?? [];
+
+    expect(glm).toMatchObject({
+      provider: PROVIDER_ID,
+      baseUrl: DEFAULT_BASE_URL,
+      contextWindow: chatEntry.context_length,
+      reasoning: true,
+      thinkingLevelMap: native.thinkingLevelMap,
+      compat: FPT_COMPAT,
+    });
+    expect(glm?.thinkingLevelMap).not.toBe(native.thinkingLevelMap);
+    expect(nano?.reasoning).toBe(false);
+  });
+
+  it("leaves unmatched thinking levels to Pi and honors explicit non-reasoning metadata", async () => {
+    const { fetcher } = createFetcher(() =>
+      Response.json({
+        data: [chatEntry, { ...chatEntry, id: "vendor:no-reasoning", reasoning: false }],
+      }),
+    );
+    const outcome = await discoverModels(discoveryOptions(fetcher));
+    const [unknown, nonReasoning] = outcome.models ?? [];
+    if (!unknown || !nonReasoning) throw new Error("missing test models");
+
+    expect(unknown.thinkingLevelMap).toBeUndefined();
+    expect(getSupportedThinkingLevels(unknown)).toContain("medium");
+    expect(getSupportedThinkingLevels(nonReasoning)).toEqual(["off"]);
   });
 
   it("omits embeddings, rerankers, speech, and decision models", async () => {

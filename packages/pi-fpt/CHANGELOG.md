@@ -10,3 +10,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add the FPT AI Factory provider with API-key authentication, live model discovery, a cached offline model catalog, and OpenAI-compatible streaming.
+- Resolve thinking levels from Pi's built-in model catalog and use Pi's default thinking level when no match is known.

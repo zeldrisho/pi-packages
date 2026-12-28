@@ -2,7 +2,7 @@ import { normalizeContext } from "@earendil-works/pi-ai/compat";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createFptProvider } from "../src/index";
-import { DEFAULT_BASE_URL, initialModels } from "../src/models";
+import { DEFAULT_BASE_URL, discoverModels, initialModels } from "../src/models";
 
 interface CapturedRequest {
   url: string;
@@ -111,6 +111,60 @@ describe("streaming through Pi's OpenAI completions implementation", () => {
     expect(result.usage.totalTokens).toBe(1500);
     expect(result.usage.cost.total).toBeGreaterThan(0);
   });
+
+  it.each([
+    { id: "unlisted-chat", reasoning: "medium", expected: { reasoning_effort: "medium" } },
+    { id: "unlisted-chat", reasoning: undefined, expected: {} },
+    {
+      id: "GLM-5.3",
+      reasoning: "max",
+      expected: { thinking: { type: "enabled" }, reasoning_effort: "max" },
+    },
+    { id: "GLM-5.3", reasoning: undefined, expected: {} },
+  ] as const)(
+    "uses native thinking controls for $id at $reasoning",
+    async ({ id, reasoning, expected }) => {
+      const outcome = await discoverModels({
+        baseUrl: DEFAULT_BASE_URL,
+        signal: new AbortController().signal,
+        timeoutMs: 5000,
+        fetcher: async () =>
+          Response.json({
+            data: [
+              {
+                id,
+                canonical_slug: `z-ai/${id.toLowerCase()}`,
+                context_length: 128_000,
+                top_provider: { max_completion_tokens: 8192 },
+                pricing: { prompt: "0.000001", completion: "0.000002" },
+              },
+            ],
+          }),
+      });
+      const model = outcome.models?.[0];
+      if (!model) throw new Error("missing test model");
+
+      let body: unknown;
+      const stream = createFptProvider().streamSimple(model, normalizeContext({ messages: [] }), {
+        apiKey: "test-key",
+        reasoning,
+        onPayload: (payload) => {
+          body = payload;
+        },
+        fetch: async () =>
+          new Response(sseStream(id), {
+            headers: { "content-type": "text/event-stream" },
+          }),
+      });
+
+      expect((await stream.result()).stopReason).toBe("stop");
+      expect(body).toMatchObject(expected);
+      if (!reasoning) {
+        expect(body).not.toHaveProperty("reasoning_effort");
+        expect(body).not.toHaveProperty("thinking");
+      }
+    },
+  );
 
   it("delegates stream() as well as streamSimple()", async () => {
     const provider = createFptProvider();

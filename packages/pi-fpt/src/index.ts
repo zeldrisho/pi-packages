@@ -279,7 +279,8 @@ function catalogsEqual(left: readonly FptChatModel[], right: readonly FptChatMod
       a.cost.cacheRead !== b.cost.cacheRead ||
       a.cost.cacheWrite !== b.cost.cacheWrite ||
       JSON.stringify(a.input) !== JSON.stringify(b.input) ||
-      JSON.stringify(a.compat) !== JSON.stringify(b.compat)
+      JSON.stringify(a.compat) !== JSON.stringify(b.compat) ||
+      JSON.stringify(a.thinkingLevelMap) !== JSON.stringify(b.thinkingLevelMap)
     ) {
       return false;
     }
