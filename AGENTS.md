@@ -6,7 +6,7 @@ This is a monorepo of independently published Pi packages. Runtime extensions (`
 
 ## Development Commands
 
-Run these from the repository root with the current Node.js LTS and Vite+:
+Run these from the repository root with Node.js 24 LTS (24.11.0 or newer) and Vite+:
 
 - `vp install` installs workspace dependencies.
 - `vp check` checks formatting, lint, and types; `vp check --fix` applies available fixes.

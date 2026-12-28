@@ -10,7 +10,7 @@ Install [Vite+](https://vite-plus.dev/) and workspace dependencies:
 vp install
 ```
 
-The current Node.js LTS release is recommended and used in CI and release workflows. Common commands:
+Node.js 24 LTS is the development baseline (Vite+ requires at least 24.11.0 on that line). GitHub workflows use the Node.js version preinstalled on `ubuntu-latest` instead of managing a separate runtime. Common commands:
 
 | Task                         | Command          |
 | ---------------------------- | ---------------- |
@@ -70,6 +70,6 @@ Before review, inspect the final diff for unrelated behavior, new network paths,
 
 Vite+ selects a pnpm version that satisfies the range in the root `package.json`. The workspace prefers the default catalog for new dependencies; review manifest and lockfile changes after adding one.
 
-Open dependency updates manually. Review upstream notes, lockfile changes, GitHub Action major tags, and run validation. Keep Typebox, TypeScript, and major toolchain updates separate. Keep `@types/node` aligned with the current Node.js LTS major; update it when LTS advances so type checking matches the tested runtime. After catalog or lockfile changes, check the override conditions in `pnpm-workspace.yaml` and remove satisfied overrides.
+Open dependency updates manually. Review upstream notes, lockfile changes, GitHub Action major tags, and run validation. Keep Typebox, TypeScript, and major toolchain updates separate. Keep `@types/node` aligned with the development baseline; update it when the baseline changes so type checking matches the tested runtime. After catalog or lockfile changes, check the override conditions in `pnpm-workspace.yaml` and remove satisfied overrides.
 
 After updating the Pi catalog versions, install the updated dependencies and run `vp run ready` before submitting the change.

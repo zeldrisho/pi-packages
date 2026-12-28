@@ -51,11 +51,11 @@ jobs:
 
       - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
         with:
-          node-version: "lts"
+          node-manager: false
           cache: true
-
-      - name: Install workspace dependencies
-        run: vp install --frozen-lockfile
+          run-install: |
+            - cwd: .
+              args: ['--frozen-lockfile']
 
       - name: Configure provider credentials
         env:
