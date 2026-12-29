@@ -4,12 +4,14 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "23 5 * * 1"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'schedule' && 'schedule' || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -20,6 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
 
       - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
         with:
@@ -29,4 +32,22 @@ jobs:
             - cwd: .
               args: ['--frozen-lockfile']
 
-      - run: vp run ready
+      - name: Run checks, package verification, and tests
+        shell: bash
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Only ordinary edits to code covered by Vitest's graph qualify.
+          # File additions/deletions (including renames) and runtime inputs
+          # can affect repository contracts even without an import edge.
+          if [[ "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+            base=$(git merge-base "$PR_BASE_SHA" HEAD) &&
+            changed=$(git diff --no-renames --name-only "$base") &&
+            structural=$(git diff --no-renames --name-only --diff-filter=m "$base") &&
+            [[ -n "$changed" && -z "$structural" ]] &&
+            ! grep -Eqv '^(packages/[^/]+/src/[^[:space:]]+\.ts|packages/[^/]+/tests/[^[:space:]]+\.test\.ts|tests/[^/]+\.test\.ts)$' <<< "$changed" &&
+            selected=$(vp test list --changed "$base" --filesOnly --json) &&
+            jq -e 'type == "array" and length > 0' <<< "$selected" > /dev/null; then
+            exec vp run ready run --changed "$base"
+          fi
+          exec vp run ready

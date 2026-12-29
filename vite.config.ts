@@ -1,4 +1,5 @@
 import { defineConfig } from "vite-plus";
+import { configDefaults } from "vite-plus/test/config";
 
 const webFetch = "packages/pi-web-fetch";
 const generatedAnubisFiles = [`${webFetch}/workers/anubis-{solver,worker}.js`];
@@ -19,6 +20,19 @@ export default defineConfig({
     // Resolve the shared setup from the repo even when invoked from a package.
     root: import.meta.dirname,
     setupFiles: ["./tests/cache-env.setup.ts"],
+    forceRerunTriggers: [
+      ...configDefaults.forceRerunTriggers,
+      ".github/**",
+      "**/*.md",
+      "**/tsconfig*.json",
+      "**/*.schema.json",
+      "pnpm-*.yaml",
+      "**/tests/fixtures/**",
+      "**/workers/**",
+      "tests/cache-env.setup.ts",
+      // The repository contract reads these copied modules directly from disk.
+      "packages/pi-web-{fetch,search}/src/{cache,inflight,render}.ts",
+    ],
   },
   run: {
     // Preserve the previous uncached behavior of the maintenance scripts.
@@ -28,7 +42,7 @@ export default defineConfig({
         command: "vp test",
         dependsOn: ["ready:check", "test:packages"],
       },
-      "ready:check": "vp check",
+      "ready:check": "vp check --continue-on-error",
       "test:packages": "node tests/package-install-test.ts",
       "format:changelog": "node scripts/format-changelog.ts",
       "compatibility:capture": "node scripts/compatibility.ts capture",
@@ -50,7 +64,12 @@ export default defineConfig({
   lint: {
     ignorePatterns: generatedAnubisFiles,
     jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
-    rules: { "vite-plus/prefer-vite-plus-imports": "error" },
+    rules: {
+      "vite-plus/prefer-vite-plus-imports": "error",
+      "typescript/ban-ts-comment": "error",
+      "typescript/no-floating-promises": "error",
+      "typescript/no-misused-promises": "error",
+    },
     options: {
       typeAware: true,
       typeCheck: true,
