@@ -9,7 +9,8 @@ minimumReleaseAge: 10080
 trustPolicy: no-downgrade
 trustPolicyExclude:
   # pnpm ranks the staged tsrs bootstrap above subsequent OIDC releases.
-  # Recheck on the next Vite+ upgrade: https://github.com/oxc-project/tsrs/issues/945
+  # Recheck with a fresh resolution on the next Vite+ upgrade:
+  # https://github.com/oxc-project/tsrs/issues/945
   - tsrs@7.1.0-beta.tsrs2
 blockExoticSubdeps: true
 
@@ -20,9 +21,9 @@ allowBuilds:
   protobufjs: false
 
 catalog:
-  "@earendil-works/pi-ai": "^1.10.0"
-  "@earendil-works/pi-coding-agent": "^1.10.0"
-  "@earendil-works/pi-tui": "^1.10.0"
+  "@earendil-works/pi-ai": "^1.12.0"
+  "@earendil-works/pi-coding-agent": "^1.12.0"
+  "@earendil-works/pi-tui": "^1.12.0"
   # Keep Node types aligned with the Node.js 24 baseline.
   "@types/node": "^24.0.0"
   typebox: "^1.4.10"
@@ -36,18 +37,13 @@ overrides:
   # condition on every catalog or lockfile bump and drop the override in the
   # same change. tests/repository-contract.test.ts fails when an overridden
   # package disappears from the dependency graph.
-  # GHSA-cf2h-pxjq-68xw / GHSA-hqmv-qgp3-jx75 / GHSA-3924-r96c-gp9w:
-  # remove once Pi's coding agent pins minimatch 11.0.10 or a newer patched version.
-  "@earendil-works/pi-coding-agent>minimatch@11.0.9": "11.0.10"
   vite@*: "catalog:"
 minimumReleaseAgeExclude:
-  - vite-plus
-  - "@voidzero-dev/*"
-  - oxlint
-  - "@oxlint/*"
-  - tsrs
-  - "@tsrs/*"
-  - oxfmt
-  - "@oxfmt/*"
-  - vitest
-  - "@vitest/*"
+  # Temporary exceptions for the patched Vite+ release (GHSA-wjh6-3hx9-jchm).
+  # Remove these Vite+ entries after 2026-12-31 02:07 UTC.
+  - vite-plus@1.12.0
+  - "@voidzero-dev/vite-plus-*@1.12.0"
+  - "@voidzero-dev/vite-plus-core@8.4.5000"
+  # Pi 1.12.0 pins semver 7.8.6 (GHSA-rfgr-cjwv-66j6).
+  # Remove this Pi entry after 2027-01-01 18:50 UTC.
+  - "@earendil-works/pi-*@1.12.0"
