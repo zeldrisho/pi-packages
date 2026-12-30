@@ -37,6 +37,11 @@ overrides:
   # condition on every catalog or lockfile bump and drop the override in the
   # same change. tests/repository-contract.test.ts fails when an overridden
   # package disappears from the dependency graph.
+  # GHSA-p9q2-3w37-w9wr: remove when Pi pins a patched minimatch (>=11.0.25).
+  "@earendil-works/pi-coding-agent>minimatch@11.0.13": "11.0.25"
+  # Keep htmlparser2 10's parsing behavior, which pi-web-fetch's preflight models.
+  # Remove when LinkeDOM's parser resolves domutils >=4.1.0 without the override.
+  "htmlparser2>domutils@3.x": "4.1.2"
   vite@*: "catalog:"
 minimumReleaseAgeExclude:
   # Temporary exceptions for the patched Vite+ release (GHSA-wjh6-3hx9-jchm).
@@ -47,3 +52,6 @@ minimumReleaseAgeExclude:
   # Pi 1.12.0 pins semver 7.8.6 (GHSA-rfgr-cjwv-66j6).
   # Remove this Pi entry after 2027-01-01 18:50 UTC.
   - "@earendil-works/pi-*@1.12.0"
+  # GHSA-p9q2-3w37-w9wr: remove both entries after 2027-01-01 21:30 UTC.
+  - minimatch@11.0.25
+  - "@isaacs/nonrecursive-glob-match@1.1.13"

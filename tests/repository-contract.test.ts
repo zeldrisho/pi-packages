@@ -137,7 +137,7 @@ function resolvedChildVersions(lockfile: string, parent: string, child: string):
 function checkOverrides(workspace: string, lockfile: string): void {
   for (const [selector, version] of parseOverrides(workspace)) {
     if (version === "catalog:") continue;
-    const scoped = selector.match(/^([^>]+)>(.+)@\d+\.\d+\.\d+$/);
+    const scoped = selector.match(/^([^>]+)>(.+)@\d+\.(?:x|\d+\.(?:x|\d+))$/);
     const patchLine = selector.match(/^(.*)@(\d+\.\d+\.)x$/);
     const resolved = scoped
       ? resolvedChildVersions(lockfile, scoped[1], scoped[2])
@@ -313,8 +313,8 @@ describe("repository contracts", () => {
     expect(resolvedVersions(fixture, "absent")).toEqual([]);
   });
 
-  it("checks a quoted, parent-qualified override against that parent's resolution", () => {
-    const selector = "@earendil-works/pi-coding-agent>minimatch@11.0.3";
+  it.each(["11.0.3", "11.x"])("checks the parent-qualified override for %s", (range) => {
+    const selector = `@earendil-works/pi-coding-agent>minimatch@${range}`;
     const workspace = `overrides:\n  "${selector}": "11.0.9"\n`;
     const lock = (version: string) => `snapshots:
   '@pnpm/exe@12.23.0': {}
