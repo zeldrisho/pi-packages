@@ -10,7 +10,7 @@ Install [Vite+](https://vite-plus.dev/) and workspace dependencies:
 vp install
 ```
 
-The current Node.js LTS release is recommended and used in CI and release workflows. Common commands:
+GitHub workflows use the Node.js runtime preinstalled on `ubuntu-latest`. Common commands:
 
 | Task                         | Command          |
 | ---------------------------- | ---------------- |
@@ -27,7 +27,7 @@ Package READMEs are user guides. Keep implementation and maintenance notes in th
 
 ## Linting
 
-`vite.config.ts` uses Vite+'s default Oxlint rules without a shared preset or custom rules. Type-aware linting and TypeScript compiler diagnostics remain enabled. Run `vp lint` for lint diagnostics or `vp check` for formatting, linting, and type checks.
+`vite.config.ts` enables Oxlint's default rules, type-aware linting, and TypeScript compiler diagnostics. Additional rules reject `@ts-ignore`, unhandled promises, and promises used where a synchronous value or callback is expected. `vite-plus/oxlint-plugin` enforces Vite+ import paths. Run `vp lint` for lint diagnostics or `vp check` for formatting, linting, and type checks.
 
 ## Package conventions
 
@@ -58,7 +58,7 @@ The live corpus is not a release gate: pages and network conditions change. A ru
 
 ## Verification
 
-Use `vp check` and focused `vp test <path>` runs during development. `vp run ready` is the complete pre-review and CI gate: it runs formatting, linting, type checking, tests, repository contracts, tarball inspection, and package installation checks. The package check installs the tarballs in a temporary project and may require package registry access. Tarballs should contain only the package README, changelog, license, manifest, runtime `src/` files, and explicitly contracted resources such as `pi-gate`'s schema, `pi-init`'s prompt template, and `pi-catppuccin`'s themes. `pi-web-fetch` also packages generated JavaScript challenge workers and solvers under `workers/` because Node cannot strip TypeScript from worker files installed under `node_modules`; regenerate them with `vp run build:anubis-worker` and `vp run build:aws-waf-worker`.
+Use `vp check` and focused `vp test <path>` runs during development. `vp run ready` is the complete pre-review gate: it runs formatting, linting, type checking, tests, repository contracts, tarball inspection, and package installation checks. Pull request CI still runs all checks and package verification, but uses Vitest's import graph to select tests when the diff only modifies existing TypeScript source or test files. CI runs the full suite for other diffs (including fixture or configuration edits), a missing base, or an empty selection. Pushes to `main` and the weekly CI run always use the full suite. The package check installs the tarballs in a temporary project and may require package registry access. Tarballs should contain only the package README, changelog, license, manifest, runtime `src/` files, and explicitly contracted resources such as `pi-gate`'s schema, `pi-init`'s prompt template, and `pi-catppuccin`'s themes. `pi-web-fetch` also packages generated JavaScript challenge workers and solvers under `workers/` because Node cannot strip TypeScript from worker files installed under `node_modules`; regenerate them with `vp run build:anubis-worker` and `vp run build:aws-waf-worker`.
 
 The deterministic suites use local fixtures and mocked Brave responses. Manually verify affected behavior, including missing keys and both search modes; fetch formats, redirects, blocked targets, limits, caching, coalescing, cancellation, and continuation; and temporary-file cleanup. For manual end-to-end verification, follow [testing.md](testing.md): disable ambient discovery, load `pi-opencode-free` plus only the packages under test, and ask the user which model to use before running the check. Run the changed extension through Pi with a real tool invocation—not only a direct call to its implementation or a load-only check.
 
@@ -70,6 +70,6 @@ Before review, inspect the final diff for unrelated behavior, new network paths,
 
 Vite+ selects a pnpm version that satisfies the range in the root `package.json`. The workspace prefers the default catalog for new dependencies; review manifest and lockfile changes after adding one.
 
-Open dependency updates manually. Review upstream notes, lockfile changes, GitHub Action major tags, and run validation. Keep Typebox, TypeScript, and major toolchain updates separate. Keep `@types/node` aligned with the current Node.js LTS major; update it when LTS advances so type checking matches the tested runtime. After catalog or lockfile changes, check the override conditions in `pnpm-workspace.yaml` and remove satisfied overrides.
+Open dependency updates manually. Review upstream notes, lockfile changes, GitHub Action major tags, and run validation. Keep Typebox, TypeScript, and major toolchain updates separate. Keep `@types/node` aligned with the tested runtime. After catalog or lockfile changes, check the override conditions in `pnpm-workspace.yaml` and remove satisfied overrides.
 
 After updating the Pi catalog versions, install the updated dependencies and run `vp run ready` before submitting the change.

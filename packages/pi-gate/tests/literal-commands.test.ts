@@ -7,7 +7,7 @@ describe("literal command recognition", () => {
     expect(literalCommands(`echo 'sudo true' "safe text" escaped\\ word`)).toEqual([
       { text: "echo sudo true safe text escaped word", literalOutput: true },
     ]);
-    expect(literalCommands('printf "\\q\\\"\\\\\\$\\`"')).toEqual([
+    expect(literalCommands('printf "\\q\\"\\\\\\$\\`"')).toEqual([
       { text: 'printf \\q"\\$`', literalOutput: true },
     ]);
     expect(literalCommands("echo ''")).toEqual([{ text: "echo ", literalOutput: true }]);

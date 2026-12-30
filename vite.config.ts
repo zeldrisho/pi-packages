@@ -1,10 +1,9 @@
-import { join } from "node:path";
 import { defineConfig } from "vite-plus";
+import { configDefaults } from "vite-plus/test/config";
 
-// Anchor paths on this file's location so the same config works when vp
-// invokes tests from the repository root and from inside packages/<name>/.
-const repoRoot = import.meta.dirname;
 const webFetch = "packages/pi-web-fetch";
+// Both tools honor .gitignore, which already covers build output.
+const checkIgnorePatterns = [`${webFetch}/workers/anubis-{solver,worker}.js`, ".vite-hooks/**"];
 
 function buildWorker(challenge: "anubis" | "aws-waf"): string {
   return [
@@ -19,7 +18,23 @@ function buildWorker(challenge: "anubis" | "aws-waf"): string {
 
 export default defineConfig({
   test: {
-    setupFiles: [join(repoRoot, "tests", "cache-env.setup.ts")],
+    // Resolve the shared setup from the repo even when invoked from a package.
+    root: import.meta.dirname,
+    setupFiles: ["./tests/cache-env.setup.ts"],
+    forceRerunTriggers: [
+      ...configDefaults.forceRerunTriggers,
+      // Vitest matches rerun triggers against absolute paths.
+      "**/.github/**",
+      "**/*.md",
+      "**/tsconfig*.json",
+      "**/*.schema.json",
+      "**/pnpm-*.yaml",
+      "**/tests/fixtures/**",
+      "**/workers/**",
+      "**/tests/cache-env.setup.ts",
+      // The repository contract reads these copied modules directly from disk.
+      "**/packages/pi-web-{fetch,search}/src/{cache,inflight,render}.ts",
+    ],
   },
   run: {
     // Preserve the previous uncached behavior of the maintenance scripts.
@@ -29,7 +44,7 @@ export default defineConfig({
         command: "vp test",
         dependsOn: ["ready:check", "test:packages"],
       },
-      "ready:check": "vp check",
+      "ready:check": "vp check --continue-on-error",
       "test:packages": "node tests/package-install-test.ts",
       "format:changelog": "node scripts/format-changelog.ts",
       "compatibility:capture": "node scripts/compatibility.ts capture",
@@ -43,48 +58,20 @@ export default defineConfig({
     },
   },
   fmt: {
-    ignorePatterns: [
-      "dist/**",
-      "packages/pi-web-fetch/workers/anubis-solver.js",
-      "packages/pi-web-fetch/workers/anubis-worker.js",
-      "pnpm-lock.yaml",
-      ".github/workflows/*.lock.yml",
-      ".agent/**",
-      ".agents/**",
-      ".claude/**",
-      ".codex/**",
-      ".continue/**",
-      ".cursor/**",
-      ".gemini/**",
-      ".opencode/**",
-      ".pi/**",
-      ".roo/**",
-      ".vite-hooks/**",
-      ".windsurf/**",
-    ],
+    ignorePatterns: [...checkIgnorePatterns, "pnpm-lock.yaml", ".github/workflows/*.lock.yml"],
     printWidth: 100,
     tabWidth: 2,
     useTabs: false,
   },
   lint: {
-    ignorePatterns: [
-      "**/node_modules/**",
-      "dist/**",
-      "packages/pi-web-fetch/workers/anubis-solver.js",
-      "packages/pi-web-fetch/workers/anubis-worker.js",
-      ".agent/**",
-      ".agents/**",
-      ".claude/**",
-      ".codex/**",
-      ".continue/**",
-      ".cursor/**",
-      ".gemini/**",
-      ".opencode/**",
-      ".pi/**",
-      ".roo/**",
-      ".vite-hooks/**",
-      ".windsurf/**",
-    ],
+    ignorePatterns: checkIgnorePatterns,
+    jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
+    rules: {
+      "vite-plus/prefer-vite-plus-imports": "error",
+      "typescript/ban-ts-comment": "error",
+      "typescript/no-floating-promises": "error",
+      "typescript/no-misused-promises": "error",
+    },
     options: {
       typeAware: true,
       typeCheck: true,

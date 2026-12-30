@@ -6,13 +6,11 @@ catalogMode: prefer
 # Delay newly published dependencies long enough for ecosystem review and block
 # less trustworthy resolution paths or provenance downgrades.
 minimumReleaseAge: 10080
-minimumReleaseAgeExclude:
-  # Urgent Windows security fix; remove after 2026-12-06 03:57:01 UTC.
-  - cross-spawn@7.1.2
 trustPolicy: no-downgrade
 trustPolicyExclude:
   # pnpm ranks the staged tsrs bootstrap above subsequent OIDC releases.
-  # Recheck on the next Vite+ upgrade: https://github.com/oxc-project/tsrs/issues/945
+  # Recheck with a fresh resolution on the next Vite+ upgrade:
+  # https://github.com/oxc-project/tsrs/issues/945
   - tsrs@7.1.0-beta.tsrs2
 blockExoticSubdeps: true
 
@@ -23,16 +21,15 @@ allowBuilds:
   protobufjs: false
 
 catalog:
-  "@earendil-works/pi-ai": "^1.6.0"
-  "@earendil-works/pi-coding-agent": "^1.6.0"
-  "@earendil-works/pi-tui": "^1.6.0"
-  # Keep Node types aligned with the current LTS major used in CI.
-  "@types/node": "^26.6.6"
-  typebox: "^1.4.7"
-  typescript: "^7.0.2"
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8000
-  vite-plus: 1.7.0
-  vitest: 5.1.0
+  "@earendil-works/pi-ai": "^1.12.0"
+  "@earendil-works/pi-coding-agent": "^1.12.0"
+  "@earendil-works/pi-tui": "^1.12.0"
+  # Keep Node types aligned with the Node.js 24 baseline.
+  "@types/node": "^24.0.0"
+  typebox: "^1.4.10"
+  typescript: "^7.1.2"
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  vite-plus: 1.12.0
 
 overrides:
   # Dependency-override lifecycle, tracked in issue #37
@@ -40,19 +37,13 @@ overrides:
   # condition on every catalog or lockfile bump and drop the override in the
   # same change. tests/repository-contract.test.ts fails when an overridden
   # package disappears from the dependency graph.
-  # GHSA-ghv9-86vm-4v8m: remove once Pi's coding agent and MCP dependencies
-  # both resolve to patched cross-spawn versions without this override.
-  cross-spawn@7.0.x: "7.1.2"
-  # GHSA-cf2h-pxjq-68xw / GHSA-hqmv-qgp3-jx75 / GHSA-3924-r96c-gp9w:
-  # remove once Pi's coding agent pins minimatch 11.0.10 or a newer patched version.
-  "@earendil-works/pi-coding-agent>minimatch@11.0.3": "11.0.10"
   vite@*: "catalog:"
-  vitest@*: "catalog:"
-
-peerDependencyRules:
-  allowAny:
-    - vite
-    - vitest
-  allowedVersions:
-    vite: "*"
-    vitest: "*"
+minimumReleaseAgeExclude:
+  # Temporary exceptions for the patched Vite+ release (GHSA-wjh6-3hx9-jchm).
+  # Remove these Vite+ entries after 2026-12-31 02:07 UTC.
+  - vite-plus@1.12.0
+  - "@voidzero-dev/vite-plus-*@1.12.0"
+  - "@voidzero-dev/vite-plus-core@8.4.5000"
+  # Pi 1.12.0 pins semver 7.8.6 (GHSA-rfgr-cjwv-66j6).
+  # Remove this Pi entry after 2027-01-01 18:50 UTC.
+  - "@earendil-works/pi-*@1.12.0"

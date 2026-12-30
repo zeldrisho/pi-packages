@@ -6,18 +6,20 @@ This is a monorepo of independently published Pi packages. Runtime extensions (`
 
 ## Development Commands
 
-Run these from the repository root with the current Node.js LTS and Vite+:
+Run these Vite+ commands from the repository root:
 
 - `vp install` installs workspace dependencies.
 - `vp check` checks formatting, lint, and types; `vp check --fix` applies available fixes.
 - `vp test packages/pi-gate` runs one package’s tests; `vp test <path>` runs a specific test file.
 - `vp run ready` runs the full CI gate: checks, tests, tarball inspection, and installation in a temporary project. The installation check may need registry access.
 
+`vpr <task>` is shorthand for `vp run <task>`. For fast feedback after an edit, run `vp test run --since-last-run` or select the relevant tests explicitly with `vp test run <path>`. Run the full suite if selection is empty or uncertain. Use `--last-failed` only to retry known failures, not to check a new edit. Always finish with `vp run ready`.
+
 Pi loads runtime TypeScript directly; ordinary extension changes do not need a bundle build. After changing `pi-web-fetch` worker or solver sources, regenerate the shipped JavaScript with the corresponding worker build task in [docs/development.md](docs/development.md#verification).
 
 ## Style and Package Conventions
 
-Use ESM TypeScript, two spaces (no tabs), and the formatter’s 100-column target. Follow existing kebab-case filenames and camelCase identifiers. Vite+ uses default Oxlint rules with type-aware linting. Keep Pi host dependencies in `peerDependencies` and review each package’s `files` allowlist when adding shipped assets.
+Use ESM TypeScript, two spaces (no tabs), and the formatter’s 100-column target. Follow existing kebab-case filenames and camelCase identifiers. Vite+ uses type-aware Oxlint with additional rules for TypeScript directives, promise handling, and Vite+ imports; see [Linting](docs/development.md#linting). Keep Pi host dependencies in `peerDependencies` and review each package’s `files` allowlist when adding shipped assets.
 
 Edit shared `cache.ts`, `inflight.ts`, and `render.ts` in `packages/pi-web-fetch/src/`, then run `vp run sync:web-modules`.
 
