@@ -19,7 +19,7 @@ Pi loads runtime TypeScript directly; ordinary extension changes do not need a b
 
 ## Style and Package Conventions
 
-Use ESM TypeScript, two spaces (no tabs), and the formatter’s 100-column target. Follow existing kebab-case filenames and camelCase identifiers. Vite+ uses default Oxlint rules with type-aware linting. Keep Pi host dependencies in `peerDependencies` and review each package’s `files` allowlist when adding shipped assets.
+Use ESM TypeScript, two spaces (no tabs), and the formatter’s 100-column target. Follow existing kebab-case filenames and camelCase identifiers. Vite+ uses type-aware Oxlint with additional rules for TypeScript directives, promise handling, and Vite+ imports; see [Linting](docs/development.md#linting). Keep Pi host dependencies in `peerDependencies` and review each package’s `files` allowlist when adding shipped assets.
 
 Edit shared `cache.ts`, `inflight.ts`, and `render.ts` in `packages/pi-web-fetch/src/`, then run `vp run sync:web-modules`.
 

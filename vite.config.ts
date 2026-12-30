@@ -2,7 +2,8 @@ import { defineConfig } from "vite-plus";
 import { configDefaults } from "vite-plus/test/config";
 
 const webFetch = "packages/pi-web-fetch";
-const generatedAnubisFiles = [`${webFetch}/workers/anubis-{solver,worker}.js`];
+// Both tools honor .gitignore, which already covers build output.
+const checkIgnorePatterns = [`${webFetch}/workers/anubis-{solver,worker}.js`, ".vite-hooks/**"];
 
 function buildWorker(challenge: "anubis" | "aws-waf"): string {
   return [
@@ -22,16 +23,17 @@ export default defineConfig({
     setupFiles: ["./tests/cache-env.setup.ts"],
     forceRerunTriggers: [
       ...configDefaults.forceRerunTriggers,
-      ".github/**",
+      // Vitest matches rerun triggers against absolute paths.
+      "**/.github/**",
       "**/*.md",
       "**/tsconfig*.json",
       "**/*.schema.json",
-      "pnpm-*.yaml",
+      "**/pnpm-*.yaml",
       "**/tests/fixtures/**",
       "**/workers/**",
-      "tests/cache-env.setup.ts",
+      "**/tests/cache-env.setup.ts",
       // The repository contract reads these copied modules directly from disk.
-      "packages/pi-web-{fetch,search}/src/{cache,inflight,render}.ts",
+      "**/packages/pi-web-{fetch,search}/src/{cache,inflight,render}.ts",
     ],
   },
   run: {
@@ -56,13 +58,13 @@ export default defineConfig({
     },
   },
   fmt: {
-    ignorePatterns: [...generatedAnubisFiles, "pnpm-lock.yaml"],
+    ignorePatterns: [...checkIgnorePatterns, "pnpm-lock.yaml", ".github/workflows/*.lock.yml"],
     printWidth: 100,
     tabWidth: 2,
     useTabs: false,
   },
   lint: {
-    ignorePatterns: generatedAnubisFiles,
+    ignorePatterns: checkIgnorePatterns,
     jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
     rules: {
       "vite-plus/prefer-vite-plus-imports": "error",

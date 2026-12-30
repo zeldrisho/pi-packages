@@ -27,7 +27,7 @@ Package READMEs are user guides. Keep implementation and maintenance notes in th
 
 ## Linting
 
-`vite.config.ts` uses Vite+'s default Oxlint rules without a shared preset. Type-aware linting and TypeScript compiler diagnostics remain enabled. Lint fails on `@ts-ignore`, unhandled promises, and promises used where a synchronous value or callback is expected. Run `vp lint` for lint diagnostics or `vp check` for formatting, linting, and type checks.
+`vite.config.ts` enables Oxlint's default rules, type-aware linting, and TypeScript compiler diagnostics. Additional rules reject `@ts-ignore`, unhandled promises, and promises used where a synchronous value or callback is expected. `vite-plus/oxlint-plugin` enforces Vite+ import paths. Run `vp lint` for lint diagnostics or `vp check` for formatting, linting, and type checks.
 
 ## Package conventions
 
