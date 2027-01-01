@@ -10,7 +10,7 @@ Install [Vite+](https://vite-plus.dev/) and workspace dependencies:
 vp install
 ```
 
-GitHub workflows use the Node.js runtime preinstalled on `ubuntu-latest`. Common commands:
+CI and release use the default Node.js management from `setup-vp`. Common commands:
 
 | Task                         | Command          |
 | ---------------------------- | ---------------- |
@@ -19,11 +19,9 @@ GitHub workflows use the Node.js runtime preinstalled on `ubuntu-latest`. Common
 | Run complete checks          | `vp run ready`   |
 | Show environment diagnostics | `vp env doctor`  |
 
-Use `vp <command>` for built-ins and `vp run <task>` for repository maintenance tasks defined in `vite.config.ts`. The root `package.json` keeps only the `prepare` lifecycle hook; package manifests have no scripts. Run `vp test` for the whole suite, including repository contracts, or `vp test packages/pi-gate` from the root to test just one package.
+Use `vp <command>` for built-ins and `vp run <task>` (or `vpr <task>`) for repository tasks defined in `vite.config.ts`. Run `vp test` for the whole suite, `vp test run packages/pi-gate` for a package, or `vp test run <path>` for a specific file. `vp test run --since-last-run` is another quick check after an edit; run the full suite if selection is empty or uncertain. Use `--last-failed` only to retry known failures.
 
-Set `BRAVE_SEARCH_API_KEY` only for manually exercising `pi-web-search`; never commit credentials.
-
-Package READMEs are user guides. Keep implementation and maintenance notes in the shared guides under `docs/`; package-specific architecture and protocol details belong in [architecture.md](architecture.md). For provider artifact comparisons, see [compatibility.md](compatibility.md).
+For provider artifact comparisons, see [compatibility.md](compatibility.md).
 
 ## Linting
 
@@ -54,13 +52,15 @@ Keep source order and continuation semantics, and retain known misses as baselin
 vp run benchmark:web-fetch-extraction
 ```
 
-The live corpus is not a release gate: pages and network conditions change. A run after the Defuddle 0.19.6 update passed every entry, including the Node.js URL documentation page that an earlier run refused at the 512-element depth preflight because that page omits most `p` end tags. When a live page is refused, compare the preflight's estimate with the depth linkedom actually builds before changing either.
+The live corpus is not a release gate: pages and network conditions change. If the depth preflight refuses a live page, compare its estimate with the tree linkedom actually builds before changing either.
 
 ## Verification
 
-Use `vp check` and focused `vp test <path>` runs during development. `vp run ready` is the complete pre-review gate: it runs formatting, linting, type checking, tests, repository contracts, tarball inspection, and package installation checks. Pull request CI still runs all checks and package verification, but uses Vitest's import graph to select tests when the diff only modifies existing TypeScript source or test files. CI runs the full suite for other diffs (including fixture or configuration edits), a missing base, or an empty selection. Pushes to `main` and the weekly CI run always use the full suite. The package check installs the tarballs in a temporary project and may require package registry access. Tarballs should contain only the package README, changelog, license, manifest, runtime `src/` files, and explicitly contracted resources such as `pi-gate`'s schema, `pi-init`'s prompt template, and `pi-catppuccin`'s themes. `pi-web-fetch` also packages generated JavaScript challenge workers and solvers under `workers/` because Node cannot strip TypeScript from worker files installed under `node_modules`; regenerate them with `vp run build:anubis-worker` and `vp run build:aws-waf-worker`.
+`vp run ready` is the complete pre-review gate: it runs `vp check`, the test suite (including repository contracts), and `vp run test:packages`. The package check inspects tarballs and installs them in a temporary project; it may need registry access but calls no live models. Tarball contents are governed by the package manifests and repository contracts. PR CI can select affected tests for edits to existing TypeScript sources or tests. See [the workflow](../.github/workflows/ci.yml) for selection rules; pushes to `main` and scheduled runs use the full suite.
 
-The deterministic suites use local fixtures and mocked Brave responses. Manually verify affected behavior, including missing keys and both search modes; fetch formats, redirects, blocked targets, limits, caching, coalescing, cancellation, and continuation; and temporary-file cleanup. For manual end-to-end verification, follow [testing.md](testing.md): disable ambient discovery, load `pi-opencode-free` plus only the packages under test, and ask the user which model to use before running the check. Run the changed extension through Pi with a real tool invocation—not only a direct call to its implementation or a load-only check.
+`pi-web-fetch` ships generated JavaScript challenge workers and solvers under `workers/` because Node cannot strip TypeScript from worker files installed under `node_modules`. Regenerate the affected files with `vp run build:anubis-worker` or `vp run build:aws-waf-worker`.
+
+Use deterministic local fixtures and mocked provider responses by default. For opt-in end-to-end verification, follow [testing.md](testing.md).
 
 For `pi-opencode-free`, `packages/pi-opencode-free/tests/pi-prompts.test.ts` checks copied compaction prompts against the installed Pi version; investigate failures after Pi upgrades instead of silently accepting drift. Transport and session changes need the package's cancellation, cleanup, and persistence tests. For `pi-web-fetch`, preserve the network trust boundary and run the relevant acquisition and failure-path tests.
 

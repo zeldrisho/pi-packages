@@ -4,11 +4,7 @@ Packages are versioned independently. The agent updates the manifest and changel
 
 ## Normal release
 
-For an existing package with trusted publishing already configured, release
-preparation and CI publishing do not require a local npm login. Do not run
-`vp pm login`, `npm trust github`, or `npm trust list` as routine release
-prerequisites; those are first-package bootstrap steps described below. The
-release workflow authenticates to npm through GitHub Actions OIDC.
+For an existing package with trusted publishing configured, CI authenticates through GitHub Actions OIDC. No local npm login or trust check is needed.
 
 A release starts by confirming the package and version, then updating
 `packages/<name>/package.json` and that package's `CHANGELOG.md`. The changelog
@@ -17,10 +13,11 @@ after editing it.
 
 Run `vp run ready` and merge the pull request only after all checks pass.
 From `main`, create and push a component tag whose name matches the package
-and manifest version, such as `pi-web-search-v0.5.0`:
+and manifest version. Replace the example tag below with the intended one:
 
 ```bash
-git tag <name>-v<version> && git push origin <name>-v<version>
+tag='pi-web-search-v0.5.0'
+git tag "$tag" && git push origin "$tag"
 ```
 
 Push tags one at a time. GitHub does not create tag-push events when more than
@@ -46,39 +43,43 @@ Each package owns its `CHANGELOG.md`. Use [Keep a Changelog 2.0.0](https://keepa
 
 Record only user-visible features, fixes, security changes, and usage or compatibility changes. Omit internal refactors, tests, tooling updates, and maintenance-only work. Describe the effect on users rather than the implementation. A new package targeting its first `0.1.0` release may keep all entries under `Unreleased` until release preparation; once a version heading exists, it must match the manifest.
 
-## Recovery and bootstrap
+## Recover a failed release
 
-If a tagged release fails, first check `npm view <package>@<version>`. If the publish step reported success but npm still returns `404`, wait until the version is visible before rerunning; do not republish. If the version is already on npm, repair the failed step if needed and retry the workflow on the same tag without republishing. If you confirm the version was not published and the tagged commit needs correction, delete any partial GitHub release and the remote tag, correct the commit, and recreate the tag.
+Check the exact version with `npm view` before retrying. If the publish step reported success but npm still returns `404`, wait until the version is visible. If the version is already on npm, address the failure and rerun the workflow on the same tag; do not republish or move the tag. If you confirm the version was not published and the commit needs correction, delete any partial GitHub release and the remote tag, correct the commit, and recreate the tag.
 
-Trusted publishing cannot publish a package's first registry version ([npm limitation](https://github.com/npm/cli/issues/8544)). Before pushing a new package's first release tag, publish an inspected one-off `0.0.0`, conventionally with `--tag bootstrap`, then configure the npm trusted publisher for `zeldrisho/pi-packages`, workflow `release.yml`, environment `publish`. The published version is what makes trust configuration possible; the `bootstrap` tag only labels the placeholder. Do not commit the `0.0.0` version. Do not push the first release tag before the bootstrap and trust configuration succeed: the workflow cannot publish the package or create its GitHub release until both are ready.
+## Bootstrap a new package
 
-Run the bootstrap from inside the package directory. `vp pm` is the fallback for package-manager commands that Vite+ does not provide; it delegates to the repository's pinned pnpm. Use `vp pm` for the package operations and `npm` only for trusted-publisher configuration, which has no `vp pm` equivalent:
+Trusted publishing cannot publish a package's first registry version ([npm limitation](https://github.com/npm/cli/issues/8544)). Before pushing its first release tag, publish an inspected `0.0.0` with the `bootstrap` dist-tag and configure trusted publishing. The published version, not the dist-tag or an npm staging stub, enables trust configuration. Do not commit `0.0.0`.
+
+From the package directory, start with a clean `package.json` and inspect the tarball contents:
 
 ```bash
 vp pm pkg set version=0.0.0
 vp pm pack -- --dry-run
-vp pm login
-vp pm publish --access public --tag bootstrap --no-git-checks
+```
+
+`vp pm` uses the repository's pinned pnpm. The `--` forwards the pack option; `vp pack` is a Vite+ build, not a tarball command. If the contents are correct, log in and publish:
+
+```bash
+vp pm login && vp pm publish --access public --tag bootstrap --no-git-checks
+```
+
+Login opens a browser (`BROWSER` can override it). An unauthenticated first publish can return `404`. The `--no-git-checks` option permits the temporary dirty manifest. Verify the published name, version, and `bootstrap` tag before proceeding. If the version was tagged `latest` by mistake, add `bootstrap` to `0.0.0` without removing the sole `latest`; the first normal release will move `latest`.
+
+Restore the manifest and configure trust with npm (requires 2FA). Replace the example package name:
+
+```bash
+package='@zeldrisho/replace-me'
 git restore package.json
-npm trust github <package> \
+npm trust github "$package" \
   --file release.yml \
   --repo zeldrisho/pi-packages \
   --env publish \
   --allow-publish -y
-npm trust list <package>
+npm trust list "$package"
 ```
 
-`vp` is not an npm wrapper: `vp pkg`, `vp pm trust`, and `vp pm pack --dry-run` without `--` do not work, and `vp pack` is the Vite+ build command, not an npm tarball pack. Pass `--` when forwarding pack options through `vp pm`.
-
-`vp pm login` opens a browser; if it cannot, set `BROWSER`. An unauthenticated publish of a new package returns `404`, so log in before treating that response as fatal. Because `vp pm pkg set` leaves the manifest dirty, pnpm refuses to publish unless `--no-git-checks` is passed. Do not pass `--no-git-checks` to npm, which warns that it is unknown and ignores it.
-
-The trust command needs the package to exist, so run it after the bootstrap publish. It requires 2FA and reports the configured permissions, which may include stage publishing. Confirm the configuration with `npm trust list` before pushing the new package's first release tag; do not repeat this check for routine releases.
-
-npm can create a `<version>-stage` stub while deferring 2FA for the first publish. The stub has `"stub": true`, no dist-tag, and is an internal staged-publishing placeholder, not a release; it does not replace the manual bootstrap.
-
-Confirm the publish output names the expected package at `0.0.0` and shows the `bootstrap` tag. If published with the default `latest` tag by mistake, add the `bootstrap` tag with `npm dist-tag add <package>@0.0.0 bootstrap`. Do not try to remove `latest` while it points to the only published version; the registry may reject that operation. The first normal release will move `latest` to its published version. Restore the intended release version in the manifest without committing `0.0.0`. Stop if the package name, version, access, tarball, or publisher settings are unexpected or publishing fails. Normal releases continue to publish through the automated trusted-publishing workflow.
-
-Pause and notify the owner if any manifest, tag, package path, changelog, provenance, or publication detail disagrees or fails, or if authentication or OIDC fails during a required bootstrap or CI publishing step. Missing local npm authentication is not a blocker for an existing package's normal release preparation.
+Confirm the trust settings before pushing the first release tag. At any stage, stop and notify the owner if package, tag, changelog, access, tarball, provenance, publisher settings, or authentication do not match expectations.
 
 ## Invariants
 

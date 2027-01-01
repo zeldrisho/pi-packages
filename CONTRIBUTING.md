@@ -1,6 +1,6 @@
 # Contributing
 
-Use [docs/development.md](docs/development.md) for setup, conventions, and verification. Run `vp check` while developing and `vp run ready` before requesting review. Never commit credentials.
+Use [docs/development.md](docs/development.md) for setup, conventions, and pre-review checks. Never commit credentials.
 
 ## Commits and pull requests
 

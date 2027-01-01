@@ -1,41 +1,40 @@
 # Manual Live Testing
 
-Use this guide for opt-in end-to-end checks against real models, networks, and external services. Run deterministic source tests with `vp test <path>`. Separately, `vp run test:packages` packs and installs the publishable packages into a temporary project to check what will ship. It does not call live models and is included in `vp run ready`. Architecture invariants are in [architecture.md](architecture.md), and the full pre-review checklist is in [development.md](development.md).
-
-## Isolate the Pi process
-
-Start from the repository root so relative paths resolve to the local packages. Disable ambient extension, skill, prompt-template, theme, MCP, and context-file discovery. Load the provider and only the extensions under test explicitly; this example tests fetch:
-
-```bash
-cache_dir=$(mktemp -d)
-
-XDG_CACHE_HOME="$cache_dir" pi --no-session --no-extensions --no-skills --no-prompt-templates \
-  --no-themes --no-mcp --no-context-files \
-  -e ./packages/pi-opencode-free \
-  -e ./packages/pi-web-fetch \
-  --theme ./packages/pi-catppuccin/themes --use-theme catppuccin-mocha --model <model>
-
-rm -rf -- "$cache_dir"
-```
-
-This starts an interactive session. Inspect tool output and use the expand shortcut to verify rendering. For JSON event inspection, add `--mode json '<prompt>'`.
-
-The example loads the local `pi-catppuccin` theme explicitly. The theme affects interactive rendering, not JSON events. Add other local extensions with `-e` only when they are under test.
-
-`--no-extensions` blocks discovered extensions, while each `-e` loads the named local package. Use the temporary `XDG_CACHE_HOME` so stale persistent cache entries cannot mask a failure. Built-in tools remain available. If testing Gate, its existing configuration still applies; inspect or isolate it before running.
-
-Web search requires `BRAVE_SEARCH_API_KEY`. Never put credentials in the prompt, committed files, or captured output.
+Use this guide for opt-in end-to-end checks against real models, networks, and external services. For deterministic tests and package verification, see [development.md](development.md#verification).
 
 ## Choose a model
 
-Ask the user which model to use before running a live check. Do not assume a model name or silently fall back to a default. List the models exposed by the local provider setup:
+From the repository root, ask the user which model to use before running a live check. If needed, list the models exposed by the local provider setup:
 
 ```bash
-pi --no-extensions --no-skills --no-prompt-templates --no-themes --no-mcp --no-context-files \
+pi --no-session --no-extensions --no-skills --no-prompt-templates \
+  --no-themes --no-mcp --no-context-files \
   -e ./packages/pi-opencode-free --list-models
 ```
 
-Then pass the selected identifier with `--model <model>`. If the model is unavailable, report that limitation instead of marking the live check as passed.
+Use the selected model identifier below. If it is unavailable, report that limitation instead of falling back to a different model or marking the check as passed.
+
+## Limit discovery and isolate the cache
+
+Load the local provider and only the extensions under test. This example tests fetch; replace `provider/model` with the selected model identifier:
+
+```bash
+(
+  model='provider/model'
+  cache_dir=$(mktemp -d) || exit 1
+  trap 'rm -rf -- "$cache_dir"' EXIT
+
+  XDG_CACHE_HOME="$cache_dir" pi --no-session --no-extensions --no-skills \
+    --no-prompt-templates --no-themes --no-mcp --no-context-files \
+    -e ./packages/pi-opencode-free -e ./packages/pi-web-fetch --model "$model"
+)
+```
+
+This starts an interactive session. Use Pi's expand shortcut to verify rendering. To check the local Catppuccin theme, add `--theme ./packages/pi-catppuccin/themes --use-theme catppuccin-mocha`. For JSON event inspection, append `--mode json` and a quoted prompt.
+
+The flags disable ambient discovery, and the temporary `XDG_CACHE_HOME` gives the web tools a fresh cache. Built-in tools remain available. `--no-session` prevents saving the conversation; it does not isolate the Pi agent directory. Model listing and live runs can still use persisted provider state, and Gate still reads its existing configuration. If the check requires fresh agent state, set `PI_CODING_AGENT_DIR` to a temporary directory for both commands and remove it afterward. Workspace files and inherited environment variables are separate inputs.
+
+Web search requires `BRAVE_SEARCH_API_KEY` (see [key sources](../packages/pi-web-search/README.md#configure)). Never put credentials in the prompt, committed files, or captured output.
 
 ## Exercise real behavior
 

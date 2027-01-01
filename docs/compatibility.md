@@ -18,7 +18,7 @@ Markers are case-sensitive byte substrings. A hit establishes only that a string
 
 ## Request evidence
 
-Do not intercept system TLS or install a root certificate to inspect provider traffic. Wireshark without decryption sees destinations and timing, not authenticated request contents. For our own extension, use its injectable fetch boundary instead. The recorder below observes only calls made through the supplied fetch function; it does not inspect the upstream CLI or decrypt provider traffic.
+Do not intercept system TLS or install a root certificate to inspect provider traffic. For our extension, use its injectable fetch boundary. The example below bypasses the default inference transport: it can show the request supplied to the injected fetcher, but cannot verify the shipped transport, observe the upstream CLI, or decrypt provider traffic.
 
 ```ts
 import { createCaptureFetch } from "./scripts/request-capture.ts";
@@ -38,6 +38,10 @@ Create an explicit evidence record from sanitized findings:
 node scripts/request-capture.ts evidence 'Does the header exist?' \
   '{"observed":["- Header present in capture"],"inferred":[],"unknown":["- Server enforcement"]}'
 ```
+
+## Historical gateway observations
+
+Checks on 2026-10-28 against OpenCode CLI 2.2.0 returned different statuses when transport or request shape changed. A `429` did not distinguish quota, model availability, or request refusal. A 2026-11-09 `beam-free` compaction succeeded, but that result applies only to the model, request, and service state tested. These observations are not published requirements or evidence of current access. See [provider architecture](architecture.md#provider-requests) for the current adapter contract.
 
 ## Advertised CLI version
 
